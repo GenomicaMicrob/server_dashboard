@@ -1,0 +1,15 @@
+[Unit]
+Description=Biobacter Dashboard (panel de servidor)
+After=network.target
+
+[Service]
+User=root
+WorkingDirectory=/opt/server-dashboard
+StateDirectory=server-dashboard
+Environment=DASH_DB=/var/lib/server-dashboard/history.db
+EnvironmentFile=/etc/server-dashboard.env
+ExecStart=/opt/server-dashboard/venv/bin/python app.py
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

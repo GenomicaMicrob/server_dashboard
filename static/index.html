@@ -1,0 +1,516 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Server Dashboard</title>
+<style>
+:root{--bg:#f3f5fa;--card:#fff;--fg:#182033;--mut:#6a7389;--bd:#e4e8f0;--ac:#3b6cf6;--ac2:#7c5cf6;--ok:#16a165;--warn:#e08e0b;--bad:#dc4a4a;--sh:0 1px 2px #1a23420d,0 4px 14px #1a23420a;--hov:#f4f6fb}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1017;--card:#161a24;--fg:#e8ebf3;--mut:#8b93a8;--bd:#252b3a;--ac:#6f95ff;--ac2:#a48bff;--ok:#3ecf8e;--warn:#f2b63c;--bad:#ff6b6b;--sh:0 1px 2px #0006;--hov:#1b2030}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+header{position:sticky;top:0;z-index:5;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 24px;background:color-mix(in srgb,var(--card) 85%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--bd)}
+.brand{display:flex;align-items:center;gap:11px}
+.logo{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;color:#fff;background:linear-gradient(135deg,var(--ac),var(--ac2));box-shadow:0 4px 12px #3b6cf655}
+.logo svg{width:19px;height:19px}
+h1{font-size:16px;margin:0;font-weight:650;line-height:1.1}.brand small{color:var(--mut);font-size:11px;display:block}
+.hr{display:flex;align-items:center;gap:8px}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border:1px solid var(--bd);border-radius:99px;font-size:12px;color:var(--mut);background:var(--card)}
+.live{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 0 #16a16580;animation:pulse 2s infinite}
+.live.off{background:var(--bad);animation:none}
+@keyframes pulse{70%{box-shadow:0 0 0 7px #16a16500}100%{box-shadow:0 0 0 0 #16a16500}}
+main{padding:20px 24px 40px;max-width:1240px;margin:auto}
+.tabs{display:flex;gap:4px;margin:0 0 18px;padding:4px;background:var(--card);border:1px solid var(--bd);border-radius:12px;width:max-content;max-width:100%;overflow-x:auto;box-shadow:var(--sh)}
+.tabs button{display:inline-flex;align-items:center;gap:7px;border:0;background:transparent;color:var(--mut);padding:7px 14px;border-radius:9px;font-weight:550}
+.tabs button svg{width:15px;height:15px}
+.tabs button:hover{color:var(--fg);background:var(--hov)}
+.tabs button.on{color:#fff;background:linear-gradient(135deg,var(--ac),var(--ac2));box-shadow:0 3px 10px #3b6cf63d}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));margin-bottom:14px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:16px 18px;box-shadow:var(--sh)}
+.card h2{font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--mut);margin:0 0 10px;font-weight:650}
+.big{font-size:28px;font-weight:700;letter-spacing:-.02em;line-height:1.1}.sub{color:var(--mut);font-size:12px}
+.rw{display:flex;align-items:center;gap:14px}
+.ring{width:74px;height:74px;flex:none;transform:rotate(-90deg)}
+.ring circle{fill:none;stroke-width:3.4;stroke-linecap:round}
+.ring .rb{stroke:var(--bd)}.ring .rf{stroke:var(--ok);stroke-dasharray:0 100;transition:stroke-dasharray .6s,stroke .3s}
+.bar{height:7px;background:var(--bd);border-radius:4px;margin:5px 0 10px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--ok);border-radius:4px;transition:width .5s,background .3s}
+canvas{width:100%;height:54px;display:block;margin-top:10px}canvas.h{height:140px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--bd);font-size:13px}
+th{color:var(--mut);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.05em}
+tbody tr:hover{background:var(--hov)}tbody tr:last-child td{border-bottom:0}
+button{font:inherit;font-size:13px;border:1px solid var(--bd);background:var(--card);color:var(--fg);border-radius:8px;padding:5px 11px;cursor:pointer;transition:.15s}
+button:hover{border-color:var(--ac);color:var(--ac)}
+button.p{background:linear-gradient(135deg,var(--ac),var(--ac2));border:0;color:#fff;padding:7px 16px;font-weight:600;box-shadow:0 3px 10px #3b6cf63d}
+button.p:hover{color:#fff;filter:brightness(1.08)}
+button.d{color:var(--bad)}button.d:hover{border-color:var(--bad);color:var(--bad);background:color-mix(in srgb,var(--bad) 8%,transparent)}
+#ranges{padding:3px}#ranges button.on{border:0}
+.tag{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;padding:2px 9px;border-radius:99px;background:var(--hov);color:var(--mut);margin-right:3px}
+.tag.ok{color:var(--ok);background:color-mix(in srgb,var(--ok) 13%,transparent)}
+.tag.ok::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--ok)}
+.tag.bad{color:var(--bad);background:color-mix(in srgb,var(--bad) 12%,transparent)}
+.av{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;margin-right:9px;font-size:12px;font-weight:700;color:#fff;background:linear-gradient(135deg,var(--ac),var(--ac2));vertical-align:middle}
+form{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:0}
+input[type=text],input[type=password],textarea{font:inherit;padding:8px 11px;border:1px solid var(--bd);border-radius:9px;background:var(--bg);color:var(--fg);outline:0;transition:.15s}
+input:focus,textarea:focus{border-color:var(--ac);box-shadow:0 0 0 3px color-mix(in srgb,var(--ac) 18%,transparent)}
+textarea{font:12px ui-monospace,Menlo,monospace;width:100%}
+input[type=checkbox]{accent-color:var(--ac)}
+#toast{position:fixed;bottom:20px;right:20px;background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:10px;display:none;box-shadow:0 8px 24px #0004;max-width:80vw}
+dialog{background:var(--card);color:var(--fg);border:1px solid var(--bd);border-radius:16px;max-width:680px;width:92%;padding:20px 22px;box-shadow:0 20px 60px #0005}
+dialog::backdrop{background:#0a0e1a99;backdrop-filter:blur(3px)}
+.hide{display:none}
+@media(max-width:640px){header,main{padding-left:14px;padding-right:14px}.chip.hm{display:none}}
+select{font:inherit;padding:8px 11px;border:1px solid var(--bd);border-radius:9px;background:var(--bg);color:var(--fg)}
+a{color:var(--ac);text-decoration:none;cursor:pointer}a:hover{text-decoration:underline}
+.dh{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.nd{margin-top:6px;padding-left:12px;border-left:2px solid var(--bd)}.nd.root{border:0;padding:0}
+.nh{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:3px 0}
+.mt{margin:2px 0 8px;max-width:560px}
+.ur{display:grid;grid-template-columns:170px 1fr 210px;gap:12px;align-items:center;padding:10px 8px;border-bottom:1px solid var(--bd);border-radius:8px;cursor:pointer}
+.ur:last-child{border:0}.ur .bar{margin:0;height:10px}
+@media(max-width:700px){.ur{grid-template-columns:1fr auto}.ur .ub{grid-column:1/-1;order:3}}
+.ex-h{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.ex-h button{margin:2px}
+.exbar{position:sticky;bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:10px;padding:10px 14px;border-radius:12px;background:var(--fg);color:var(--bg);box-shadow:0 8px 24px #0004}
+.exbar.hide{display:none}.exbar button{background:var(--bad);border:0;color:#fff;font-weight:600}
+.nm{display:inline-flex;align-items:center;gap:8px;word-break:break-all}
+.nm svg{width:16px;height:16px;flex:none;color:var(--mut)}.nm.dir svg{color:var(--ac)}
+tr.dis{opacity:.55}
+.ur:hover{background:var(--hov)}
+.qwarn{color:var(--warn)!important}
+.alert{margin:0 0 14px;padding:10px 14px;border-radius:12px;font-size:13px}
+.alert.warn{background:color-mix(in srgb,var(--warn) 16%,transparent);border:1px solid var(--warn)}
+.alert.crit{background:color-mix(in srgb,var(--bad) 16%,transparent);border:1px solid var(--bad)}
+</style>
+</head>
+<body>
+<header><div class="brand"><div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/></svg></div><div><h1 id="host">Servidor</h1><small>Ubuntu Server · panel de control</small></div></div><div class="hr"><span class="chip hm" id="up">uptime –</span><span class="chip"><i class="live" id="live"></i><span id="liveT">conectando…</span></span></div></header>
+<main>
+<div id="alert" class="alert hide"></div>
+<div class="tabs"><button id="t1" class="on" onclick="tab(1)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Recursos</button><button id="t5" onclick="tab(5)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg>Discos</button><button id="t6" onclick="tab(6)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12A9 9 0 1112 3v9z"/><path d="M15 3.5A9 9 0 0120.5 9H15z"/></svg>Espacio</button><button id="t2" onclick="tab(2)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.5-4 3.2-6 6.5-6s6 2 6.5 6M16 4.5a3.5 3.5 0 010 7M18 14c2 .6 3.3 2.500 3.500 6"/></svg>Usuarios</button><button id="t3" onclick="tab(3)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="9" r="3"/><circle cx="17" cy="10" r="2.5"/><path d="M2 19c.4-3.200 2.800-5 6-5s5.600 1.800 6 5M15 15c3-.4 5.500.8 6 4"/></svg>Grupos</button><button id="t4" onclick="tab(4)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></svg>Historial</button></div>
+
+<section id="p1">
+  <div class="grid">
+    <div class="card"><h2>CPU</h2><div class="rw"><svg class="ring" viewBox="0 0 36 36"><circle class="rb" cx="18" cy="18" r="15.9155"/><circle class="rf" id="cpuR" cx="18" cy="18" r="15.9155"/></svg><div><div class="big" id="cpu">–</div><div class="sub" id="load"></div></div></div><canvas id="cpuC"></canvas></div>
+    <div class="card"><h2>Memoria</h2><div class="rw"><svg class="ring" viewBox="0 0 36 36"><circle class="rb" cx="18" cy="18" r="15.9155"/><circle class="rf" id="memR" cx="18" cy="18" r="15.9155"/></svg><div><div class="big" id="mem">–</div><div class="sub" id="memT"></div><div class="sub" id="swap"></div></div></div></div>
+    <div class="card"><h2>Red</h2><div class="sub">↓ <b id="rx">–</b> &nbsp; ↑ <b id="tx">–</b></div><canvas id="netC"></canvas></div>
+    <div class="card"><h2>Temperatura</h2><div id="temps" class="sub">Sin sensores</div></div>
+  </div>
+  <div class="grid">
+    <div class="card"><h2>Discos</h2><div id="disks"></div></div>
+    <div class="card"><h2>Núcleos</h2><div id="cores"></div></div>
+  </div>
+  <div class="card scroll"><h2>Procesos (top CPU)</h2>
+    <table><thead><tr><th>PID</th><th>Nombre</th><th>Usuario</th><th>CPU %</th><th>Mem %</th></tr></thead><tbody id="top"></tbody></table></div>
+</section>
+
+<section id="p2" class="hide">
+  <div class="card">
+    <h2>Nuevo usuario</h2>
+    <form id="nf">
+      <input type="text" id="nn" placeholder="usuario" required pattern="[a-z_][a-z0-9_\-]{0,31}">
+      <input type="password" id="np" placeholder="contraseña (mín. 8)" required minlength="8" autocomplete="new-password">
+      <label><input type="checkbox" id="ns"> sudo</label>
+      <button class="p">Crear</button>
+    </form>
+  </div>
+  <div class="card scroll" style="margin-top:12px"><h2>Usuarios</h2>
+    <table><thead><tr><th>Usuario</th><th>UID</th><th>Estado</th><th>Home</th><th></th></tr></thead><tbody id="users"></tbody></table></div>
+</section>
+<section id="p3" class="hide">
+  <div class="card"><h2>Nuevo grupo</h2>
+    <form id="gf"><input type="text" id="gn" placeholder="grupo" required pattern="[a-z_][a-z0-9_\-]{0,31}"><button class="p">Crear</button></form></div>
+  <div class="card scroll" style="margin-top:12px"><h2>Grupos</h2>
+    <table><thead><tr><th>Grupo</th><th>GID</th><th>Miembros</th><th></th></tr></thead><tbody id="groups"></tbody></table>
+    <div class="sub" style="margin-top:8px">Los miembros se asignan desde Usuarios → Detalle.</div></div>
+</section>
+
+<section id="p4" class="hide">
+  <div class="tabs" id="ranges"><button data-r="1h" class="on">1 h</button><button data-r="6h">6 h</button><button data-r="24h">24 h</button><button data-r="7d">7 d</button></div>
+  <div class="grid">
+    <div class="card"><h2>CPU %</h2><canvas class="h" id="hCpu"></canvas></div>
+    <div class="card"><h2>Memoria %</h2><canvas class="h" id="hMem"></canvas></div>
+    <div class="card"><h2>Red <span class="sub">(verde ↓ · naranja ↑)</span></h2><canvas class="h" id="hNet"></canvas></div>
+    <div class="card"><h2>Disco / %</h2><canvas class="h" id="hDisk"></canvas></div>
+    <div class="card"><h2>/raid1 %</h2><canvas class="h" id="hRaid"></canvas></div>
+  </div>
+  <div class="sub" id="hInfo"></div>
+</section>
+<section id="p5" class="hide">
+  <div class="grid" id="dsum"></div>
+  <div id="draids"></div>
+  <div id="ddisks"></div>
+</section>
+
+<section id="p6" class="hide">
+  <div class="card">
+    <div class="dh"><h2 style="margin:0">Tamaño de cada home</h2><div><span class="sub" id="hinfo"></span> <button class="p" id="hgo">Recalcular</button></div></div>
+    <div id="hfs" style="margin-bottom:12px"></div>
+    <div id="qsum" style="margin-bottom:12px"></div>
+    <div id="susers"></div>
+  </div>
+  <div class="card scroll" style="margin-top:14px">
+    <div class="ex-h"><h2 style="margin:0">Explorador</h2><div id="exroots"></div></div>
+    <div id="excrumb" class="sub" style="margin-bottom:6px"></div>
+    <table><thead><tr><th style="width:30px"></th><th>Nombre</th><th style="width:32%">Tamaño</th><th>Propietario</th><th>Modificado</th></tr></thead>
+      <tbody id="exbody"><tr><td colspan="5" class="sub">Haz clic en un usuario de la lista para ver su contenido.</td></tr></tbody></table>
+    <div id="exbar" class="exbar hide"><span id="exsel"></span><button id="exdel">Eliminar seleccionados</button></div>
+  </div>
+</section>
+</main>
+
+<dialog id="ddlg"><form method="dialog" style="display:block">
+  <h1>Eliminar definitivamente</h1>
+  <p class="sub">No hay papelera: el borrado es irreversible. Los archivos abiertos por algún proceso no liberan espacio hasta que se cierren.</p>
+  <div class="scroll" style="max-height:240px"><table><tbody id="dlist"></tbody></table></div>
+  <p>Espacio que se liberará: <b id="dtot"></b></p>
+  <label><input type="checkbox" id="dack"> Entiendo que no se puede deshacer</label>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button value="cancel">Cancelar</button><button value="go" id="dgo" class="p" disabled>Eliminar</button></div>
+</form></dialog>
+
+
+<dialog id="pdlg"><form method="dialog" id="pf" style="display:block">
+  <h1>Cambiar contraseña</h1>
+  <p class="sub" id="pdlgUser"></p>
+  <input type="password" id="pp1" placeholder="nueva contraseña (mín. 8)" minlength="8" autocomplete="new-password" required style="width:100%;margin-bottom:8px">
+  <input type="password" id="pp2" placeholder="repetir contraseña" minlength="8" autocomplete="new-password" required style="width:100%">
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button value="cancel" formnovalidate>Cancelar</button><button class="p" value="ok">Guardar</button></div>
+</form></dialog>
+
+<dialog id="udlg"><form method="dialog" style="display:block">
+  <h1>Eliminar usuario</h1>
+  <p id="udlgText"></p>
+  <label><input type="checkbox" id="uhome"> Borrar también su carpeta home (irreversible)</label>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button value="cancel" formnovalidate>Cancelar</button><button class="d" value="go">Eliminar usuario</button></div>
+</form></dialog>
+
+<dialog id="dlg">
+  <div style="display:flex;justify-content:space-between"><h1 id="dtitle"></h1><button onclick="$('dlg').close()">Cerrar</button></div>
+  <h2 class="sub" style="margin-top:14px">GRUPOS</h2><div id="dgroups"></div>
+  <h2 class="sub" style="margin-top:14px">CLAVES SSH AUTORIZADAS</h2>
+  <table><tbody id="dkeys"></tbody></table>
+  <form id="kf" style="margin-top:8px;display:block"><textarea id="kt" rows="3" placeholder="ssh-ed25519 AAAA... comentario" required></textarea><button class="p" style="margin-top:6px">Añadir clave</button></form>
+</dialog>
+<dialog id="qdlg"><form method="dialog" id="qf" style="display:block">
+  <h1>Cuota de disco</h1>
+  <p class="sub" id="qdlgUser"></p>
+  <label>Límite blando (GB) <input type="number" id="qs" min="0.1" step="0.1" required style="width:120px"></label>
+  <label style="margin-left:10px">Límite duro (GB) <input type="number" id="qh" min="0.1" step="0.1" required style="width:120px"></label>
+  <p class="sub" style="margin-top:10px">El blando avisa en el panel; el duro impide seguir escribiendo.</p>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button value="cancel" formnovalidate>Cancelar</button><button class="p" value="ok">Guardar</button></div>
+</form></dialog>
+<div id="toast"></div>
+<script>
+const $=id=>document.getElementById(id);
+const fmtB=n=>{const u=['B','KB','MB','GB','TB'];let i=0;while(n>=1024&&i<4){n/=1024;i++}return n.toFixed(i?1:0)+' '+u[i]};
+const fmtUp=s=>`${Math.floor(s/86400)}d ${Math.floor(s%86400/3600)}h ${Math.floor(s%3600/60)}m`;
+const ring=(id,p)=>{const e=$(id);e.style.strokeDasharray=Math.min(p,100)+' 100';e.style.stroke=col(p)};
+const col=p=>p>85?'var(--bad)':p>65?'var(--warn)':'var(--ok)';
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function toast(m){const t=$('toast');t.textContent=m;t.style.display='block';setTimeout(()=>t.style.display='none',3500)}
+function tab(n){[1,2,3,4,5,6].forEach(i=>{$('p'+i).classList.toggle('hide',i!==n);$('t'+i).classList.toggle('on',i===n)});if(n===2)loadUsers();if(n===3)loadGroups();if(n===4)loadHist();if(n===5)loadDisks();if(n===6)loadSpace()}
+
+async function api(path,method='GET',body){
+  const r=await fetch(path,{method,headers:{'X-Requested-With':'dashboard','Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+  if(!r.ok){const e=await r.json().catch(()=>({}));throw new Error(e.detail||r.statusText)}
+  return r.json();
+}
+
+const hist={cpu:[],rx:[],tx:[]};
+let offline=false;  // evita un aviso por cada refresco fallido
+function spark(id,series,colors,max){
+  const c=$(id),d=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;c.width=w*d;c.height=h*d;
+  const x=c.getContext('2d');x.scale(d,d);const m=max||Math.max(1,...series.flat());
+  series.forEach((s,k)=>{x.beginPath();x.strokeStyle=colors[k];x.lineWidth=1.5;
+    s.forEach((v,i)=>{const px=i/59*w,py=h-v/m*(h-4)-2;i?x.lineTo(px,py):x.moveTo(px,py)});x.stroke()});
+}
+const push=(a,v)=>{a.push(v);if(a.length>60)a.shift()};
+
+async function refresh(){
+  try{
+    const s=await api('/api/stats');
+    $('host').textContent=s.hostname;$('up').textContent='uptime '+fmtUp(s.uptime);$('live').classList.remove('off');$('liveT').textContent='en vivo';offline=false;
+    $('cpu').textContent=s.cpu.toFixed(0)+'%';$('load').textContent='load '+s.load.map(l=>l.toFixed(2)).join(' · ');
+    $('mem').textContent=s.mem.percent.toFixed(0)+'%';ring('memR',s.mem.percent);ring('cpuR',s.cpu);
+    $('memT').textContent=`${fmtB(s.mem.used)} / ${fmtB(s.mem.total)}`;
+    $('swap').textContent=s.swap.total?`swap ${fmtB(s.swap.used)} / ${fmtB(s.swap.total)}`:'sin swap';
+    $('rx').textContent=fmtB(s.net.rx)+'/s';$('tx').textContent=fmtB(s.net.tx)+'/s';
+    push(hist.cpu,s.cpu);push(hist.rx,s.net.rx);push(hist.tx,s.net.tx);
+    const d=s.data,al=$('alert');  // aviso de llenado de /raid1
+    if(d&&d.percent>=90){
+      al.className='alert '+(d.percent>=95?'crit':'warn');
+      al.innerHTML=`<b>${esc(d.mount)} al ${d.percent.toFixed(0)} %</b> · libres ${fmtB(d.free)} de ${fmtB(d.total)}. `+
+        (d.percent>=95?'Riesgo inmediato de llenarse: revisa los usuarios que más ocupan.':'Conviene liberar espacio antes de que sea crítico.');
+    }else al.className='alert hide';
+    spark('cpuC',[hist.cpu],['#2f6fed'],100);spark('netC',[hist.rx,hist.tx],['#1a9d5c','#d98a00']);
+    $('disks').innerHTML=s.disks.map(d=>`<div class="sub">${esc(d.mount)} — ${fmtB(d.used)} / ${fmtB(d.total)}</div><div class="bar"><i style="width:${d.percent}%;background:${col(d.percent)}"></i></div>`).join('');
+    $('cores').innerHTML=s.cores.map((p,i)=>`<div class="sub">CPU${i} ${p.toFixed(0)}%</div><div class="bar"><i style="width:${p}%;background:${col(p)}"></i></div>`).join('');
+    if(s.temps.length)$('temps').innerHTML=s.temps.map(t=>`${esc(t.label)}: <b>${t.current.toFixed(0)}°C</b>`).join('<br>');
+    $('top').innerHTML=s.top.map(p=>`<tr><td>${p.pid}</td><td>${esc(p.name)}</td><td>${esc(p.username||'')}</td><td>${(p.cpu_percent||0).toFixed(1)}</td><td>${(p.memory_percent||0).toFixed(1)}</td></tr>`).join('');
+  }catch(e){$('live').classList.add('off');$('liveT').textContent='sin conexión';if(!offline)toast(e.message);offline=true}
+}
+
+async function loadUsers(){
+  try{
+    const us=await api('/api/users');
+    $('users').innerHTML=us.map(u=>`<tr><td><span class="av">${esc(u.name[0].toUpperCase())}</span><b>${esc(u.name)}</b></td><td>${u.uid}</td>
+      <td>${u.online?'<span class="tag ok">en línea</span> ':''}${u.sudo?'<span class="tag">sudo</span> ':''}${u.locked?'<span class="tag bad">bloqueado</span>':''}</td>
+      <td class="sub">${esc(u.home)}</td>
+      <td style="white-space:nowrap">
+        <button data-a="pw" data-n="${esc(u.name)}">Contraseña</button>
+        <button data-a="sudo" data-n="${esc(u.name)}" data-v="${u.sudo?'off':'on'}">${u.sudo?'Quitar sudo':'Dar sudo'}</button>
+        <button data-a="lock" data-n="${esc(u.name)}" data-v="${u.locked?'unlock':'lock'}">${u.locked?'Desbloquear':'Bloquear'}</button>
+        <button data-a="detail" data-n="${esc(u.name)}">Detalle</button>
+        <button class="d" data-a="del" data-n="${esc(u.name)}">Eliminar</button></td></tr>`).join('')||'<tr><td colspan=5 class="sub">Sin usuarios</td></tr>';
+  }catch(e){toast(e.message)}
+}
+
+$('users').addEventListener('click',async ev=>{
+  const b=ev.target.closest('button');if(!b)return;
+  const {a,n,v}=b.dataset;const U='/api/users/'+encodeURIComponent(n);
+  try{
+    if(a==='detail')return openUser(n);
+    if(a==='pw'){const p=await askPassword(n);if(!p)return;await api(U+'/password','POST',{password:p});toast('Contraseña actualizada')}
+    else if(a==='sudo')await api(`${U}/sudo/${v}`,'POST');
+    else if(a==='lock')await api(`${U}/${v}`,'POST');
+    else if(a==='del'){const o=await askDeleteUser(n);if(!o)return;await api(U+'?remove_home='+o.home,'DELETE');toast('Usuario eliminado')}
+    loadUsers();
+  }catch(e){toast(e.message)}
+});
+
+/* diálogos: contraseña (sin prompt() que la muestra en claro) y borrado de usuario (una sola confirmación) */
+function askPassword(name){return new Promise(res=>{
+  const d=$('pdlg');$('pdlgUser').textContent='Usuario: '+name;$('pp1').value=$('pp2').value='';d.returnValue='';
+  d.onclose=()=>{const ok=d.returnValue==='ok',p=$('pp1').value;$('pp1').value=$('pp2').value='';res(ok?p:null)};
+  d.showModal();$('pp1').focus();
+})}
+$('pf').addEventListener('submit',ev=>{  // no cerrar si las contraseñas no coinciden
+  if(ev.submitter&&ev.submitter.value==='cancel')return;
+  if($('pp1').value!==$('pp2').value){ev.preventDefault();toast('Las contraseñas no coinciden')}
+});
+function askDeleteUser(name){return new Promise(res=>{
+  const d=$('udlg');$('udlgText').innerHTML=`¿Eliminar al usuario <b>${esc(name)}</b>? Se borra su cuenta y se quita de sus grupos.`;
+  $('uhome').checked=false;d.returnValue='';
+  d.onclose=()=>res(d.returnValue==='go'?{home:$('uhome').checked}:null);
+  d.showModal();
+})}
+
+$('nf').addEventListener('submit',async ev=>{
+  ev.preventDefault();
+  try{await api('/api/users','POST',{name:$('nn').value,password:$('np').value,sudo:$('ns').checked});
+    toast('Usuario creado');ev.target.reset();loadUsers()}catch(e){toast(e.message)}
+});
+
+/* ---- grupos ---- */
+async function loadGroups(){
+  try{
+    const gs=await api('/api/groups');
+    $('groups').innerHTML=gs.map(g=>`<tr><td><b>${esc(g.name)}</b></td><td>${g.gid}</td><td class="sub">${esc(g.members.join(', ')||'—')}</td>
+      <td>${g.system||g.primary.length?'':`<button class="d" data-n="${esc(g.name)}">Eliminar</button>`}</td></tr>`).join('');
+  }catch(e){toast(e.message)}
+}
+$('gf').addEventListener('submit',async ev=>{ev.preventDefault();
+  try{await api('/api/groups','POST',{name:$('gn').value});ev.target.reset();loadGroups()}catch(e){toast(e.message)}});
+$('groups').addEventListener('click',async ev=>{const b=ev.target.closest('button');if(!b||!confirm('¿Eliminar grupo '+b.dataset.n+'?'))return;
+  try{await api('/api/groups/'+encodeURIComponent(b.dataset.n),'DELETE');loadGroups()}catch(e){toast(e.message)}});
+
+/* ---- detalle de usuario: grupos + claves SSH ---- */
+let cur='';
+const KU=()=>'/api/users/'+encodeURIComponent(cur)+'/keys';
+async function renderDetail(){
+  const [gs,ks]=await Promise.all([api('/api/groups'),api(KU())]);
+  $('dgroups').innerHTML=gs.map(g=>{const pr=g.primary.includes(cur);
+    return `<label style="display:inline-block;margin-right:14px"><input type="checkbox" data-g="${esc(g.name)}" ${g.members.includes(cur)?'checked':''} ${pr?'disabled':''}> ${esc(g.name)}${pr?' <span class="sub">(primario)</span>':''}</label>`}).join('');
+  $('dkeys').innerHTML=ks.map(k=>`<tr><td>${esc(k.type)}</td><td class="sub">${esc(k.fp)}</td><td>${esc(k.comment)}</td>
+    <td><button class="d" data-fp="${esc(k.fp)}">Quitar</button></td></tr>`).join('')||'<tr><td class="sub">Sin claves</td></tr>';
+}
+async function openUser(n){cur=n;$('dtitle').textContent=n;try{await renderDetail();$('dlg').showModal()}catch(e){toast(e.message)}}
+$('dlg').addEventListener('close',loadUsers);
+$('dgroups').addEventListener('change',async ev=>{const c=ev.target;
+  try{await api(`/api/groups/${encodeURIComponent(c.dataset.g)}/members/${encodeURIComponent(cur)}`,c.checked?'POST':'DELETE')}
+  catch(e){toast(e.message);renderDetail()}});
+$('dkeys').addEventListener('click',async ev=>{const b=ev.target.closest('button');if(!b)return;
+  try{await api(KU()+'?fp='+encodeURIComponent(b.dataset.fp),'DELETE');renderDetail()}catch(e){toast(e.message)}});
+$('kf').addEventListener('submit',async ev=>{ev.preventDefault();
+  try{await api(KU(),'POST',{key:$('kt').value});ev.target.reset();renderDetail()}catch(e){toast(e.message)}});
+
+/* ---- historial ---- */
+let range='1h';
+function line(id,pts0,keys,colors,max,fmt){
+  const pts=pts0.filter(p=>keys.every(k=>p[k]!=null));  // muestras antiguas sin el nuevo campo
+  const c=$(id),d=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;c.width=w*d;c.height=h*d;
+  const x=c.getContext('2d');x.scale(d,d);
+  const m=max||Math.max(1,...keys.flatMap(k=>pts.map(p=>p[k])));
+  x.fillStyle=getComputedStyle(document.body).color;x.globalAlpha=.55;x.font='11px system-ui';
+  const zero=fmt(0);x.fillText(fmt(m),2,10);x.fillText(zero,2,h-2);x.globalAlpha=1;
+  if(pts.length<2)return;
+  const t0=pts[0].t,t1=pts[pts.length-1].t;
+  keys.forEach((k,i)=>{x.beginPath();x.strokeStyle=colors[i];x.lineWidth=1.5;
+    pts.forEach((p,j)=>{const px=(p.t-t0)/(t1-t0||1)*(w-4)+2,py=h-14-(p[k]/m)*(h-26)+4;j?x.lineTo(px,py):x.moveTo(px,py)});x.stroke()});
+  x.globalAlpha=.55;x.fillStyle=getComputedStyle(document.body).color;
+  const tf=t=>new Date(t*1000).toLocaleString([], range==='7d'||range==='24h'?{day:'numeric',hour:'2-digit',minute:'2-digit'}:{hour:'2-digit',minute:'2-digit'});
+  x.fillText(tf(t0),x.measureText(zero).width+10,h-2);x.textAlign='right';x.fillText(tf(t1),w-2,h-2);  // no solapar con "0%"
+}
+async function loadHist(){
+  try{
+    const pts=await api('/api/history?range='+range);
+    const pc=v=>v.toFixed(0)+'%';
+    line('hCpu',pts,['cpu'],['#2f6fed'],100,pc);line('hMem',pts,['mem'],['#2f6fed'],100,pc);
+    line('hNet',pts,['rx','tx'],['#1a9d5c','#d98a00'],0,v=>fmtB(v)+'/s');line('hDisk',pts,['disk'],['#2f6fed'],100,pc);line('hRaid',pts,['raid'],['#2f6fed'],100,pc);
+    $('hInfo').textContent=pts.length?`${pts.length} puntos (muestreo cada 10 s, retención 7 días)`:'Aún no hay datos; espera unos segundos.';
+  }catch(e){toast(e.message)}
+}
+$('ranges').addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b)return;
+  range=b.dataset.r;[...$('ranges').children].forEach(x=>x.classList.toggle('on',x===b));loadHist()});
+setInterval(()=>{if(!$('p4').classList.contains('hide'))loadHist()},30000);
+
+/* ---- discos ---- */
+const pct=(u,t)=>t?Math.round(u/t*100):0;
+const hasRaid=n=>n.type.startsWith('raid')||n.children.some(hasRaid);
+const mountRow=m=>`<div class="mt"><div class="sub"><b>${esc(m.path)}</b> · ${fmtB(m.used)} usado · <b style="color:var(--fg)">${fmtB(m.free)} libres</b> de ${fmtB(m.total)} (${m.percent.toFixed(0)}%)</div><div class="bar"><i style="width:${m.percent}%;background:${col(m.percent)}"></i></div></div>`;
+function nodeHtml(n){
+  const r=n.type.startsWith('raid');
+  return `<div class="nd"><div class="nh"><b>${esc(n.name)}</b><span class="tag ${r?'ok':''}">${r?'RAID · ':''}${esc(n.type)}</span>${n.fstype?`<span class="tag">${esc(n.fstype)}</span>`:''}${n.swap?'<span class="tag">swap</span>':''}<span class="sub">${fmtB(n.size)}</span></div>${n.mounts.map(mountRow).join('')}${n.children.map(nodeHtml).join('')}</div>`;
+}
+async function loadDisks(){
+  try{
+    const r=await api('/api/disks'),t=r.totals;
+    const stat=(l,v,s,b)=>`<div class="card"><h2>${l}</h2><div class="big">${v}</div><div class="sub">${s}</div>${b!=null?`<div class="bar"><i style="width:${b}%;background:${col(b)}"></i></div>`:''}</div>`;
+    $('dsum').innerHTML=stat('Capacidad montada',fmtB(t.total),`${r.disks.length} discos físicos · ${r.raids.length} RAID`)+
+      stat('Usado',fmtB(t.used),pct(t.used,t.total)+'% del total',pct(t.used,t.total))+
+      stat('Disponible',fmtB(t.free),pct(t.free,t.total)+'% libre',null);
+    $('draids').innerHTML=r.raids.length?`<div class="card" style="margin-bottom:14px"><h2>Arrays RAID</h2>`+r.raids.map(a=>
+      `<div class="nh" style="padding:6px 0"><b>${esc(a.name)}</b><span class="tag">${esc(a.level||'?')}</span>
+        <span class="tag ${a.degraded?'bad':'ok'}">${a.degraded?'DEGRADADO':esc(a.state)}</span>
+        ${[...a.status].map(c=>`<span class="tag ${c==='U'?'ok':'bad'}">${c==='U'?'disco OK':'disco caído'}</span>`).join('')}
+        <span class="sub">${a.members.map(m=>esc(m.name)+(m.failed?' (fallo)':m.spare?' (spare)':'')).join(' · ')}</span>
+        ${a.progress!=null?`<span class="sub">${esc(a.action)} ${a.progress}%</span>`:''}</div>`).join('')+'</div>':'';
+    $('ddisks').innerHTML=r.disks.map(d=>`<div class="card" style="margin-bottom:14px"><div class="dh">
+      <div><b style="font-size:15px">/dev/${esc(d.name)}</b> <span class="sub">${esc(d.model||'')}</span></div>
+      <div><span class="tag">${d.ssd?'SSD':'HDD'}</span>${d.tran?`<span class="tag">${esc(d.tran)}</span>`:''}${d.children.some(hasRaid)?'<span class="tag ok">RAID</span>':''}<b style="font-size:20px;margin-left:6px">${fmtB(d.size)}</b></div></div>
+      ${d.mounts.map(mountRow).join('')}${d.children.map(nodeHtml).join('')}</div>`).join('');
+  }catch(e){toast(e.message)}
+}
+
+/* ---- espacio: tamaño de cada home + explorador ---- */
+let HM={},homeTimer=null;
+const dateOf=t=>new Date(t*1000).toLocaleDateString();
+function renderHomes(h){
+  const run=h.state==='running',fs=h.fs;
+  $('hgo').disabled=run;
+  $('hfs').innerHTML=fs?`<div class="sub"><b>${esc(h.root)}</b> · ${fmtB(fs.used)} usado · <b style="color:var(--fg)">${fmtB(fs.free)} libres</b> de ${fmtB(fs.total)} (${fs.percent.toFixed(0)}%)</div><div class="bar"><i style="width:${fs.percent}%;background:${col(fs.percent)}"></i></div>`:`<div class="sub">No existe ${esc(h.root)} en el servidor.</div>`;
+  $('hinfo').textContent=run?`Midiendo… ${h.done||0}/${h.total||0}`:h.state==='error'?'Error: '+h.error:h.finished?`Medido ${new Date(h.finished*1000).toLocaleString()} · ${Math.round(h.finished-h.started)} s`:'';
+  const us=h.users||[],max=Math.max(1,...us.map(u=>u.size||0));
+  $('susers').innerHTML=us.map((u,i)=>`<div class="ur" data-u="${i}" title="Ver contenido"><div><span class="av">${esc(u.name[0].toUpperCase())}</span><b>${esc(u.name)}</b></div>
+    <div class="ub"><div class="bar"><i style="width:${(u.size||0)/max*100}%;background:linear-gradient(90deg,var(--ac),var(--ac2))"></i></div></div>
+    <div>${u.size!=null?`<b>${fmtB(u.size)}</b> <span class="sub">${fs?(u.size/fs.total*100).toFixed(1)+'% del disco':''}</span>`:u.error?`<span class="sub" style="color:var(--bad)">${esc(u.error)}</span>`:'<span class="sub">midiendo…</span>'}${quotaLine(u.name)}</div></div>`).join('')||`<div class="sub">${run?'Listando usuarios…':'Sin carpetas en '+esc(h.root)}</div>`;
+  $('exroots').innerHTML=`<button data-go="${esc(h.root)}">${esc(h.root)}</button>`;
+}
+async function loadHomes(){
+  clearTimeout(homeTimer);
+  try{
+    HM=await api('/api/homes');renderHomes(HM);
+    if(HM.state==='idle'){await api('/api/homes/refresh','POST');return loadHomes()}  // primera vez: medir solo
+    if(HM.state==='running'&&!$('p6').classList.contains('hide'))homeTimer=setTimeout(loadHomes,1500);
+  }catch(e){toast(e.message)}
+}
+/* ---- cuotas ---- */
+let QM={enabled:false,users:{},soft_gb:15,hard_gb:20},qUser='';
+const GIBB=1073741824;
+function quotaLine(name){
+  if(!QM.enabled)return '';
+  const q=QM.users[name];
+  if(!q)return `<div class="sub">sin cuota · <button data-q="${esc(name)}">Editar</button></div>`;
+  return `<div class="sub${q.used>=q.soft?' qwarn':''}">cuota ${fmtB(q.used)} · blando ${fmtB(q.soft)} · duro ${fmtB(q.hard)} · <button data-q="${esc(name)}">Editar</button></div>`;
+}
+async function loadQuotas(){
+  try{QM=await api('/api/quotas')}catch(e){toast(e.message);return}
+  $('qsum').innerHTML=QM.enabled
+    ?`<span class="sub">Límites por defecto: <b>${QM.soft_gb} GB</b> blando · <b>${QM.hard_gb} GB</b> duro (${esc(QM.mount)})</span> <button id="qapply">Aplicar a todos los usuarios</button>`
+    :`<span class="sub">Cuotas <b>no activas</b> en ${esc(QM.mount)}. Ver INSTALL.md (Cuotas de disco).</span>`;
+  if(HM.root)renderHomes(HM);
+}
+function openQuota(name){
+  qUser=name;const q=QM.users[name];
+  $('qdlgUser').textContent='Usuario: '+name;
+  $('qs').value=q?(q.soft/GIBB).toFixed(1):QM.soft_gb;
+  $('qh').value=q?(q.hard/GIBB).toFixed(1):QM.hard_gb;
+  $('qdlg').showModal();
+}
+$('qf').addEventListener('submit',async ev=>{
+  if(ev.submitter&&ev.submitter.value==='cancel')return;
+  ev.preventDefault();
+  try{await api('/api/users/'+encodeURIComponent(qUser)+'/quota','POST',{soft_gb:+$('qs').value,hard_gb:+$('qh').value});
+    $('qdlg').close();toast('Cuota guardada');loadQuotas()}catch(e){toast(e.message)}
+});
+async function applyDefaults(){
+  if(!confirm(`¿Poner ${QM.soft_gb} GB blando y ${QM.hard_gb} GB duro a TODOS los usuarios normales? Sustituye sus cuotas actuales.`))return;
+  try{const r=await api('/api/quotas/default','POST');toast(`Cuota aplicada a ${r.count} usuarios`);loadQuotas()}catch(e){toast(e.message)}
+}
+function loadSpace(){loadHomes();loadQuotas()}
+$('hgo').addEventListener('click',async()=>{try{await api('/api/homes/refresh','POST');loadHomes()}catch(e){toast(e.message)}});
+async function refreshHomes(paths){  // tras borrar: re-medir solo los homes afectados
+  const names=new Set((HM.users||[]).filter(u=>paths.some(p=>p.startsWith(u.path+'/'))).map(u=>u.name));
+  for(const n of names){try{await api('/api/homes/'+encodeURIComponent(n)+'/refresh','POST')}catch(e){}}
+  loadHomes();
+}
+
+function confirmDel(items){return new Promise(res=>{
+  $('dlist').innerHTML=items.map(i=>`<tr><td class="sub" style="word-break:break-all">${esc(i.path)}</td><td style="white-space:nowrap"><b>${fmtB(i.size)}</b></td></tr>`).join('');
+  $('dtot').textContent=fmtB(items.reduce((a,i)=>a+i.size,0));
+  $('dack').checked=false;$('dgo').disabled=true;
+  const d=$('ddlg');d.returnValue='';d.onclose=()=>res(d.returnValue==='go');d.showModal()})}
+$('dack').addEventListener('change',()=>{$('dgo').disabled=!$('dack').checked});
+async function removeItems(items){
+  if(!await confirmDel(items))return;
+  try{
+    const r=await api('/api/fs/delete','POST',{paths:items.map(i=>i.path)});
+    const bad=r.results.filter(x=>!x.ok);
+    toast(`Liberado ${fmtB(r.freed)}`+(bad.length?` · ${bad.length} con error: ${bad[0].error}`:''));
+    if(EX.path)ls(EX.path);refreshHomes(items.map(i=>i.path));
+  }catch(e){toast(e.message)}
+}
+
+let EX={path:'',entries:[],sel:new Set()};
+const ico={dir:'<path d="M3 6a2 2 0 012-2h4l2 2h8a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>',file:'<path d="M14 3H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2V9z"/><path d="M14 3v6h6"/>'};
+async function ls(path){
+  $('exbody').innerHTML='<tr><td colspan="5" class="sub">Calculando tamaños… (en carpetas muy grandes puede tardar)</td></tr>';
+  try{
+    const r=await api('/api/fs/list?path='+encodeURIComponent(path));
+    EX={path:r.path,entries:r.entries,sel:new Set(),total:r.total,parent:r.parent};renderEx(r);
+  }catch(e){toast(e.message);$('exbody').innerHTML='<tr><td colspan="5" class="sub">No se pudo leer la carpeta.</td></tr>'}
+}
+function renderEx(r){
+  let acc='';
+  $('excrumb').innerHTML=`<a data-go="/">/</a>`+r.path.split('/').filter(Boolean).map(s=>{acc+='/'+s;return ` <a data-go="${esc(acc)}">${esc(s)}</a> /`}).join('')+
+    ` &nbsp;·&nbsp; <b>${fmtB(r.total)}</b> en esta carpeta`+(r.parent?` &nbsp;<a data-go="${esc(r.parent)}">↑ subir</a>`:'');
+  const max=Math.max(1,...r.entries.map(e=>e.size));
+  $('exbody').innerHTML=r.entries.map((e,i)=>`<tr class="${e.why?'dis':''}"><td>${e.why?'':`<input type="checkbox" data-sel="${i}">`}</td>
+    <td><span class="nm ${e.kind}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">${ico[e.kind==='dir'?'dir':'file']}</svg>
+      ${e.kind==='dir'&&!e.mount?`<a data-go="${esc(e.path)}">${esc(e.name)}</a>`:esc(e.name)}${e.mount?' <span class="tag">montaje</span>':''}</span></td>
+    <td><b>${fmtB(e.size)}</b> <span class="sub">${(e.size/(r.total||1)*100).toFixed(0)}%</span><div class="bar" style="margin:3px 0 0;height:5px"><i style="width:${e.size/max*100}%;background:var(--ac)"></i></div></td>
+    <td class="sub">${esc(e.owner)}</td><td class="sub">${dateOf(e.mtime)}</td></tr>`).join('')||'<tr><td colspan="5" class="sub">Carpeta vacía</td></tr>';
+  if(r.more)$('exbody').insertAdjacentHTML('beforeend',`<tr><td colspan="5" class="sub">…y ${r.more} elementos más pequeños</td></tr>`);
+  if(r.skipped)$('exbody').insertAdjacentHTML('beforeend',`<tr><td colspan="5" class="sub">${r.skipped} elementos con nombre no UTF-8 no se muestran (ni se pueden borrar desde el panel)</td></tr>`);
+  updBar();
+}
+function updBar(){
+  const n=EX.sel.size,sz=[...EX.sel].reduce((a,i)=>a+EX.entries[i].size,0);
+  $('exbar').classList.toggle('hide',!n);$('exsel').textContent=`${n} seleccionado${n>1?'s':''} · ${fmtB(sz)}`;
+}
+$('exbody').addEventListener('change',ev=>{const i=ev.target.dataset.sel;if(i==null)return;ev.target.checked?EX.sel.add(+i):EX.sel.delete(+i);updBar()});
+$('exdel').addEventListener('click',()=>removeItems([...EX.sel].map(i=>EX.entries[i])));
+document.addEventListener('click',ev=>{
+  const q=ev.target.closest('[data-q]');if(q){openQuota(q.dataset.q);return}
+  if(ev.target.closest('#qapply')){applyDefaults();return}
+  const a=ev.target.closest('[data-go]');if(a&&a.closest('#p6')){ev.preventDefault();ls(a.dataset.go);return}
+  const r=ev.target.closest('[data-u]');if(r){ls(HM.users[+r.dataset.u].path);$('excrumb').scrollIntoView({behavior:'smooth'})}
+});
+
+refresh();setInterval(()=>{if(!document.hidden)refresh()},2000);  // sin consultar con la pestaña oculta
+
+</script>
+</body>
+</html>

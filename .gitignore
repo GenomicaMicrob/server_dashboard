@@ -1,0 +1,19 @@
+# Credenciales locales: nunca al repositorio
+login.md
+*.env
+
+# Python / entorno virtual
+venv/
+__pycache__/
+*.pyc
+
+# Base de datos local del historial
+*.db
+
+# Configuración de Obsidian y herramientas de IA
+.obsidian/
+.claudian/
+.copilot/
+
+# macOS
+.DS_Store
