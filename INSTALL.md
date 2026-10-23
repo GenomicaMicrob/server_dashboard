@@ -155,6 +155,34 @@ sudo rm -rf /opt/server-dashboard /etc/systemd/system/biobacter-dashboard.servic
 sudo systemctl daemon-reload
 ```
 
+## Adaptarlo a otro servidor
+
+Para instalarlo en un servidor distinto (p. ej. el de un colega), el procedimiento es el mismo de los pasos 1 a 4; esto es lo que hay que cambiar:
+
+**Requisitos:** Ubuntu/Debian con systemd, Python 3.10+ (`python3-venv`) y acceso `sudo`. El servicio corre como root.
+
+**1. Datos propios (nada de esto viene en el proyecto, pero revísalo):**
+
+| Qué | Dónde cambiarlo |
+|---|---|
+| Host, puerto SSH y usuario | `deploy.sh` (o variables `DEPLOY_HOST` y `DEPLOY_PORT`) y los comandos `ssh`/`rsync` de este archivo |
+| Usuario y contraseña del panel | `/etc/server-dashboard.env`. Genera una nueva (paso 2); **no copies** la del servidor original ni el archivo `login.md` |
+| Carpeta de los homes | `DASH_USERS_ROOT` en el env (por defecto `/raid1/users`). Si en su servidor los homes están en `/home`, pon `DASH_USERS_ROOT=/home` |
+| Límites de cuota por defecto | `DASH_QUOTA_SOFT_GB` y `DASH_QUOTA_HARD_GB` |
+
+**2. Qué se adapta solo:**
+- El disco «de datos» (barra de uso, aviso de llenado y gráfica) es el montaje que contiene `DASH_USERS_ROOT`; se detecta automáticamente. Si los homes están en `/`, usará `/`.
+- Nombre del server, versión de Ubuntu, kernel, CPU y RAM salen del propio sistema.
+- Discos, RAID por software (`/proc/mdstat`), usuarios (UID 1000-65533) y grupos se leen en vivo.
+
+**3. Qué es opcional:**
+- **Cuotas:** solo si quiere límites por usuario. Requiere ext4 y seguir la sección «Cuotas de disco». Si no, el panel lo avisa y no aplica límites.
+- **RAID:** si no tiene RAID por software, la sección de RAID simplemente aparece vacía.
+
+**4. Detalles cosméticos con el nombre de mi servidor:** el título de la gráfica del historial dice literalmente «/raid1 %», el aviso de llenado menciona `/raid1`, la unidad se llama `biobacter-dashboard` (renómbrala junto con los comandos `systemctl`/`journalctl` si quiere otro nombre) y la descripción del `.service` dice «Biobacter». No afectan al funcionamiento.
+
+**5. Antes de usarlo:** el usuario `adminmzt` que se cita en este documento y en el README es el administrador de mi servidor; en el suyo será otro. No bloquees ni quites `sudo` a la cuenta con la que entras por SSH.
+
 ## Problemas
 
 | Síntoma | Causa y solución |

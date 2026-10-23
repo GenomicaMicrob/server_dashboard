@@ -77,8 +77,31 @@ def data_usage():
     return {"mount": DATA_MOUNT, "total": u.total, "used": u.used, "free": u.free, "percent": u.percent}
 
 
+def _sysinfo():
+    os_name = "Linux"
+    try:
+        for l in open("/etc/os-release"):
+            if l.startswith("PRETTY_NAME="):
+                os_name = l.split("=", 1)[1].strip().strip('"')
+    except OSError:
+        pass
+    cpu = ""
+    try:
+        for l in open("/proc/cpuinfo"):
+            if l.startswith("model name"):
+                cpu = " ".join(l.split(":", 1)[1].split())
+                break
+    except OSError:
+        pass
+    return {"os": os_name, "kernel": os.uname().release, "cpu": cpu,
+            "threads": psutil.cpu_count(logical=True), "ram": psutil.virtual_memory().total}
+
+
+SYSINFO = _sysinfo()
+
+
 @app.get("/api/stats", dependencies=[Depends(auth)])
-def stats():
+def stats(all_procs: bool = False):
     now, io = time.time(), psutil.net_io_counters()
     dt = max(now - _last_net["t"], 1e-6)
     rx = (io.bytes_recv - _last_net["io"].bytes_recv) / dt
@@ -97,8 +120,11 @@ def stats():
         disks.append({"mount": p.mountpoint, "total": u.total, "used": u.used, "percent": u.percent})
 
     procs = []
-    for p in psutil.process_iter(["pid", "name", "username", "cpu_percent", "memory_percent"]):
-        procs.append(p.info)
+    for p in psutil.process_iter(["pid", "name", "username", "uids", "cpu_percent", "memory_percent"]):
+        i = p.info
+        u = i.pop("uids", None)
+        if all_procs or (u is not None and 1000 <= u.real < 65534):  # solo usuarios creados, sin root ni del sistema
+            procs.append(i)
     top = sorted(procs, key=lambda x: (x["cpu_percent"] or 0), reverse=True)[:8]
 
     temps = []
@@ -120,6 +146,7 @@ def stats():
         "top": top,
         "temps": temps[:4],
         "hostname": os.uname().nodename,
+        "sys": SYSINFO,
         "data": data_usage(),
     }
 
@@ -886,7 +913,7 @@ def fs_delete(req: DelReq):
 
 @app.get("/", dependencies=[Depends(auth)])
 def index():
-    return FileResponse(STATIC / "index.html")
+    return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 if __name__ == "__main__":

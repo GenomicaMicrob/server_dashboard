@@ -1,5 +1,15 @@
 # Server Dashboard (Ubuntu)
 
+---
+En la Mac
+
+```bash
+ssh -p 2026 -L 8080:127.0.0.1:8080 adminmzt@187.141.201.50
+```
+Entra a <http://localhost:8080> con `admin` (ver login.md)
+ 
+ ---
+ 
 Panel web ligero para vigilar los recursos de un servidor Ubuntu y administrar sus usuarios.
 Un solo proceso Python (FastAPI + psutil), sin base de datos externa y sin dependencias de CDN: funciona sin salida a Internet.
 
