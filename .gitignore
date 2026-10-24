@@ -1,5 +1,4 @@
 # Credenciales locales: nunca al repositorio
-login.md
 *.env
 
 # Python / entorno virtual
@@ -17,3 +16,11 @@ __pycache__/
 
 # macOS
 .DS_Store
+
+# Despliegue local y editor
+deploy/deploy.env
+.vscode/
+Dashboard.zip
+
+# Notas y credenciales personales
+4biobacter/

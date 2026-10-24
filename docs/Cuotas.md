@@ -1,15 +1,15 @@
-# Activar cuotas de disco en /raid1
+# Activar cuotas de disco
 
-Guía para cuando toque activar los límites de espacio por usuario. Es el mismo procedimiento que la sección *Cuotas de disco* de [[INSTALL]], pero con las comprobaciones previas, la explicación de cada paso y cómo revertirlo.
+Guía genérica para activar los límites de espacio por usuario. Es el mismo procedimiento que la sección *Cuotas de disco* de [INSTALL.md](INSTALL.md), pero con las comprobaciones previas, la explicación de cada paso y cómo revertirlo.
 
-> **Estado:** pendiente. Los comandos no se han probado en el servidor. Si algo no coincide con lo que ves, para la salida real y revisa `man quotaon`, `man tune2fs` o `man repquota`.
+> **Antes de empezar:** en esta guía `/datos` representa el punto de montaje donde están los homes de tus usuarios (el que el panel detecta a partir de `DASH_USERS_ROOT`; compruébalo con `findmnt -no TARGET --target $DASH_USERS_ROOT`). Sustitúyelo por el tuyo en todos los comandos. Las cuotas de usuario requieren un sistema de archivos **ext4**. Los comandos están pensados para Ubuntu 24.04; si algo no coincide con lo que ves, para la salida real y revisa `man quotaon`, `man tune2fs` o `man repquota`.
 
 ---
 
 ## 1. Qué vamos a conseguir
 
 - Cada usuario tendrá un **límite blando de 15 GiB** (el sistema avisa) y un **límite duro de 20 GiB** (el sistema impide seguir escribiendo).
-- Los límites se aplican a lo que el usuario **posee** en todo `/raid1`, no solo a su carpeta.
+- Los límites se aplican a lo que el usuario **posee** en todo `/datos`, no solo a su carpeta.
 - El panel (pestaña **Espacio**) muestra el uso de cada usuario frente a sus límites y permite cambiarlos.
 
 Los valores por defecto están en `/etc/server-dashboard.env` como `DASH_QUOTA_SOFT_GB=15` y `DASH_QUOTA_HARD_GB=20` (si no se definen, el panel usa esos mismos valores).
@@ -29,28 +29,28 @@ Los valores por defecto están en `/etc/server-dashboard.env` como `DASH_QUOTA_S
 
 ---
 
-## 2. Estado de partida (ya comprobado)
+## 2. Comprobar el punto de partida
 
 ```bash
-findmnt -no FSTYPE,OPTIONS /raid1
-# ext4   rw,relatime
+findmnt -no FSTYPE,OPTIONS /datos
+# debe decir ext4
 ```
 
-La lista de características de `tune2fs -l` **no incluye `quota`**, así que hay que activarla (paso 4).
+Si `tune2fs -l $DEV` no incluye `quota` en las características, hay que activarla (paso 3).
 
 ---
 
 ## 3. Antes de empezar (checklist)
 
-- [ ] **RAID sano.** No hagas mantenimiento de un sistema de archivos sobre un RAID degradado:
+- [ ] **Si usas RAID, que esté sano.** No hagas mantenimiento de un sistema de archivos sobre un RAID degradado:
   ```bash
   cat /proc/mdstat          # no debe haber [_] ni "degraded" ni resync en curso
   sudo mdadm --detail /dev/md0    # ajusta el nombre del dispositivo
   ```
-- [ ] **Copia de seguridad** de lo importante en `/raid1`.
-- [ ] **Ventana de mantenimiento** acordada y **usuarios avisados**. El desmontaje corta el acceso a `/raid1`.
+- [ ] **Copia de seguridad** de lo importante en `/datos`.
+- [ ] **Ventana de mantenimiento** acordada y **usuarios avisados**. El desmontaje corta el acceso a `/datos`.
 - [ ] **Copia de `/etc/fstab`:** `sudo cp /etc/fstab /etc/fstab.bak`
-- [ ] **Panel detenido** durante el mantenimiento, para que no haga `du` sobre `/raid1` mientras se desmonta:
+- [ ] **Panel detenido** durante el mantenimiento, para que no haga `du` sobre `/datos` mientras se desmonta:
   ```bash
   sudo systemctl stop biobacter-dashboard
   ```
@@ -62,18 +62,18 @@ La lista de características de `tune2fs -l` **no incluye `quota`**, así que ha
 ### Paso 1 · Preparar
 
 ```bash
-DEV=$(findmnt -no SOURCE /raid1)
+DEV=$(findmnt -no SOURCE /datos)
 echo $DEV                          # p. ej. /dev/md0 · anótalo: lo necesitarás para revertir
 sudo apt update && sudo apt install -y quota
 ```
 
-- `DEV` es el dispositivo real (el RAID). Lo necesitan los comandos `tune2fs` y `e2fsck`.
+- `DEV` es el dispositivo real (p. ej. el RAID). Lo necesitan los comandos `tune2fs` y `e2fsck`.
 - `quota` aporta `quotaon`, `repquota` y `setquota`.
 
-### Paso 2 · Comprobar que nadie usa /raid1
+### Paso 2 · Comprobar que nadie usa /datos
 
 ```bash
-sudo lsof +D /raid1 | head         # no debe salir nada
+sudo lsof +D /datos | head         # no debe salir nada
 ```
 
 Si sale algo, mira qué procesos son y ciérralos. Si no, el `umount` fallará.
@@ -81,7 +81,7 @@ Si sale algo, mira qué procesos son y ciérralos. Si no, el `umount` fallará.
 ### Paso 3 · Desmontar y activar la característica `quota`
 
 ```bash
-sudo umount /raid1
+sudo umount /datos
 sudo e2fsck -f $DEV                # comprobación obligatoria antes de tocar el sistema de archivos
 sudo tune2fs -O quota $DEV         # crea los archivos internos de cuotas
 sudo e2fsck -f $DEV                # calcula el uso actual de cada usuario
@@ -94,16 +94,16 @@ sudo tune2fs -l $DEV | grep -i quota   # debe aparecer "quota" en las caracterí
 
 ### Paso 4 · Configurar el montaje
 
-Localiza la línea de `/raid1`:
+Localiza la línea de `/datos`:
 
 ```bash
-grep raid1 /etc/fstab
+grep datos /etc/fstab
 ```
 
 Edita con cuidado (`sudo nano /etc/fstab`) y añade `usrquota` a las opciones. Ejemplo:
 
 ```
-/dev/md0  /raid1  ext4  defaults,usrquota  0  2
+/dev/md0  /datos  ext4  defaults,usrquota  0  2
 ```
 
 - Mantén el identificador que ya use tu línea (puede ser un UUID); solo cambia las opciones.
@@ -116,10 +116,10 @@ Edita con cuidado (`sudo nano /etc/fstab`) y añade `usrquota` a las opciones. E
 ### Paso 5 · Montar y activar
 
 ```bash
-sudo mount /raid1
-sudo quotaon -v /raid1
-sudo quotaon -pu /raid1            # debe decir "user quota on ... is on"
-sudo repquota -s /raid1            # tabla de usuarios (sin usuarios con límite aún, puede salir vacía)
+sudo mount /datos
+sudo quotaon -v /datos
+sudo quotaon -pu /datos            # debe decir "user quota on ... is on"
+sudo repquota -s /datos            # tabla de usuarios (sin usuarios con límite aún, puede salir vacía)
 ```
 
 Si `quotaon` dice que ya está activa, no pasa nada.
@@ -130,22 +130,22 @@ Crea un usuario de prueba desde el panel (o con `useradd`) y ponle límites pequ
 
 ```bash
 # 1 GiB blando, 2 GiB duro (en KiB), sin límite de archivos
-sudo setquota -u pruebacuota 1048576 2097152 0 0 /raid1
-sudo repquota -s /raid1 | grep pruebacuota
+sudo setquota -u pruebacuota 1048576 2097152 0 0 /datos
+sudo repquota -s /datos | grep pruebacuota
 ```
 
 Intenta escribir más del límite duro:
 
 ```bash
-sudo -u pruebacuota dd if=/dev/zero of=/raid1/users/pruebacuota/relleno.bin bs=1M count=2500
+sudo -u pruebacuota dd if=/dev/zero of=/datos/users/pruebacuota/relleno.bin bs=1M count=2500
 # Se espera: "Disk quota exceeded" al llegar a ~2 GiB
 ```
 
 Después **borra el archivo de prueba y el usuario**:
 
 ```bash
-sudo rm -f /raid1/users/pruebacuota/relleno.bin
-sudo setquota -u pruebacuota 0 0 0 0 /raid1     # quita el límite
+sudo rm -f /datos/users/pruebacuota/relleno.bin
+sudo setquota -u pruebacuota 0 0 0 0 /datos     # quita el límite
 # y elimina el usuario de prueba desde el panel
 ```
 
@@ -153,20 +153,13 @@ sudo setquota -u pruebacuota 0 0 0 0 /raid1     # quita el límite
 
 ### Paso 7 · Desplegar el panel
 
-Desde el Mac, en la carpeta del proyecto:
+Si actualizas el panel desde tu equipo, en la carpeta del proyecto:
 
 ```bash
-rsync -av -e "ssh -p 2026" --exclude venv --exclude '*.db' --exclude '.*' --exclude __pycache__ \
-  ./ adminmzt@187.141.201.50:~/server-dashboard/
+deploy/deploy.sh                  # usa DEPLOY_HOST y DEPLOY_PORT de deploy/deploy.env
 ```
 
-En el servidor:
-
-```bash
-sudo cp -r ~/server-dashboard/{app.py,static,requirements.txt} /opt/server-dashboard/
-sudo /opt/server-dashboard/venv/bin/pip install -r /opt/server-dashboard/requirements.txt
-sudo systemctl restart biobacter-dashboard
-```
+(o, a mano, copia `app.py`, `static/` y `requirements.txt` a `/opt/server-dashboard/` y reinicia el servicio `biobacter-dashboard`).
 
 Si cambiaste los valores por defecto, añádelos a `/etc/server-dashboard.env` antes de reiniciar:
 
@@ -185,12 +178,12 @@ DASH_QUOTA_HARD_GB=20
 
 ## 5. Verificación final
 
-- [ ] `sudo repquota -s /raid1` lista a los usuarios con 15 GB blando y 20 GB duro.
+- [ ] `sudo repquota -s /datos` lista a los usuarios con 15 GB blando y 20 GB duro.
 - [ ] El panel, pestaña Espacio, muestra «Límites por defecto: 15 GB blando · 20 GB duro» (sin el aviso de cuotas no activas).
 - [ ] Cada home muestra su línea de cuota.
 - [ ] La prueba del paso 6 se detuvo en el límite duro y el usuario de prueba se eliminó.
 - [ ] El panel vuelve a estar activo: `systemctl status biobacter-dashboard --no-pager`.
-- [ ] Tras un reinicio del servidor, `sudo quotaon -pu /raid1` sigue diciendo "is on".
+- [ ] Tras un reinicio del servidor, `sudo quotaon -pu /datos` sigue diciendo "is on".
 
 ---
 
@@ -198,12 +191,12 @@ DASH_QUOTA_HARD_GB=20
 
 | Síntoma | Causa probable | Qué hacer |
 |---|---|---|
-| `umount: /raid1: target is busy` | Algún proceso o sesión usa `/raid1` | `sudo fuser -vm /raid1` para verlo; ciérralo y repite |
+| `umount: /datos: target is busy` | Algún proceso o sesión usa `/datos` | `sudo fuser -vm /datos` para verlo; ciérralo y repite |
 | `tune2fs` pide ejecutar `fsck` | El sistema de archivos está marcado como sucio | Ejecuta `sudo e2fsck -f $DEV` y vuelve a intentarlo |
-| `quotaon: Cannot ... quota not enabled` | Falta `usrquota` en fstab o no se ejecutó `quotaon` | Revisa el paso 4 y ejecuta `sudo quotaon -v /raid1` |
+| `quotaon: Cannot ... quota not enabled` | Falta `usrquota` en fstab o no se ejecutó `quotaon` | Revisa el paso 4 y ejecuta `sudo quotaon -v /datos` |
 | `repquota` no muestra usuarios | Ningún usuario tiene límites ni uso registrado | Normal al principio; aplica los límites (paso 8) |
 | El panel dice «Falta el paquete 'quota'» | No se instaló `quota` | `sudo apt install -y quota` y reinicia el servicio |
-| El panel dice «Las cuotas no están activas» | `quotaon` no se ejecutó o se desactivó tras reiniciar | Revisa `fstab` y `sudo quotaon -pu /raid1` |
+| El panel dice «Las cuotas no están activas» | `quotaon` no se ejecutó o se desactivó tras reiniciar | Revisa `fstab` y `sudo quotaon -pu /datos` |
 | Un usuario recibe «Disk quota exceeded» | Ha llegado a su límite duro | Puede liberar espacio o tú le subes el límite desde Editar |
 | `repquota -n` muestra números en lugar de nombres | Comportamiento de la versión de `quota` | El panel ya traduce uids a nombres; no hace falta cambiar nada |
 
@@ -214,16 +207,16 @@ DASH_QUOTA_HARD_GB=20
 Si hay que quitar las cuotas (por ejemplo, si causan problemas):
 
 ```bash
-sudo quotaoff -v /raid1             # desactiva las cuotas en caliente
-sudo nano /etc/fstab                # quita "usrquota" de la línea de /raid1
+sudo quotaoff -v /datos             # desactiva las cuotas en caliente
+sudo nano /etc/fstab                # quita "usrquota" de la línea de /datos
 sudo systemctl stop biobacter-dashboard
-sudo umount /raid1
+sudo umount /datos
 # usa el mismo dispositivo que anotaste en el paso 1 (una vez desmontado, findmnt ya no lo muestra)
 DEV=/dev/md0                        # ajusta al valor real
 sudo e2fsck -f $DEV
 sudo tune2fs -O ^quota $DEV         # quita la característica del sistema de archivos
 sudo e2fsck -f $DEV
-sudo mount /raid1
+sudo mount /datos
 sudo systemctl start biobacter-dashboard
 ```
 
@@ -231,27 +224,9 @@ Tras revertir, el panel mostrará «Cuotas no activas» y no aplicará límites.
 
 ---
 
-## 8. Situación actual y seguimiento (21/10/2026)
-
-**Estado de `/raid1`:** `/dev/md0`, 1,8 TiB, **97 % usado** y **53 GiB libres**. Las cuotas **no** están activas todavía.
-
-**Decisiones tomadas:**
-- No activar los límites de 15/20 GB para todos: 20 usuarios ya superan los 20 GB (unos 1.435 GiB en total). Ver uso en `uso_RAID1.md`.
-- Antes de cortar a nadie, pedir a los usuarios grandes que borren lo que no necesiten, con un plazo.
-- Los límites se activarán después, según el espacio liberado y lo que se acuerde con cada investigador.
-
-**Seguimiento en el panel:**
-- La pestaña **Historial** muestra la gráfica **/raid1 %** (una muestra cada 10 s, 7 días de retención).
-- En la cabecera aparece un **aviso al 90 %** y un **aviso crítico al 95 %**.
-- Ese aviso solo se ve si alguien tiene el panel abierto. Para seguir el disco sin entrar, usa `df -h /raid1` o el historial.
-
-**Plazo para los usuarios grandes:** [fecha]. Después de ese día, revisar de nuevo `df -h /raid1` antes de activar ningún límite.
-
-**Antes de la ventana de mantenimiento:** que quede espacio libre suficiente y que el RAID esté sano. `e2fsck` en 1,8 TiB puede tardar varias horas.
-
-## 9. Notas
+## 8. Notas
 
 - **No hay que volver a hacer los pasos 3 y 4 tras cada reinicio.** Solo cambian si se modifica el sistema de archivos o el fstab.
 - **Los límites son independientes del panel.** Si el panel se desinstala, las cuotas siguen aplicándose.
 - **Las cuotas no borran datos.** Si un usuario ya supera el límite, solo se le impide seguir creciendo.
-- Relacionado: [[README]] (pestaña Espacio y API de cuotas), [[INSTALL]] (variables y resumen).
+- Relacionado: [README.md](../README.md) (pestaña Espacio y API de cuotas), [INSTALL.md](INSTALL.md) (variables y resumen).

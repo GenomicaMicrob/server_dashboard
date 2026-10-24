@@ -5,6 +5,9 @@ Variables de entorno:
   DASH_HOST / DASH_PORT   por defecto 127.0.0.1:8080
 Para gestionar usuarios debe ejecutarse como root (useradd, usermod, ...).
 """
+import datetime
+import glob
+import hashlib
 import grp
 import json
 import logging
@@ -14,12 +17,15 @@ import re
 import secrets
 import sqlite3
 import stat
+import smtplib
+import struct
 import subprocess
 import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from email.message import EmailMessage
 from pathlib import Path
 from typing import List
 
@@ -32,6 +38,7 @@ from pydantic import BaseModel
 
 DASH_USER = os.environ.get("DASH_USER", "")
 DASH_PASS = os.environ.get("DASH_PASS", "")
+VERSION = "1.0.0"
 STATIC = Path(__file__).parent / "static"
 USERNAME_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 
@@ -46,7 +53,7 @@ async def lifespan(_app):
     yield
 
 
-app = FastAPI(title="Server Dashboard", docs_url=None, redoc_url=None, lifespan=lifespan)
+app = FastAPI(title="Server Dashboard", version=VERSION, docs_url=None, redoc_url=None, lifespan=lifespan)
 security = HTTPBasic()
 CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
 
@@ -69,7 +76,7 @@ _last_net = {"t": time.time(), "io": psutil.net_io_counters()}
 
 
 def data_usage():
-    """Uso del montaje de datos (/raid1), que es el que se llena; no solo el de /."""
+    """Uso del montaje de datos (DASH_USERS_ROOT), que es el que se llena; no solo el de /."""
     try:
         u = psutil.disk_usage(DATA_MOUNT)
     except OSError:
@@ -146,6 +153,7 @@ def stats(all_procs: bool = False):
         "top": top,
         "temps": temps[:4],
         "hostname": os.uname().nodename,
+        "version": VERSION,
         "sys": SYSINFO,
         "data": data_usage(),
     }
@@ -170,6 +178,140 @@ def check_password(pw: str):
     # chpasswd lee una línea "usuario:contraseña": un salto de línea permitiría cambiar otra cuenta (p. ej. root)
     if CTRL_RE.search(pw):
         raise HTTPException(400, "La contraseña no puede contener saltos de línea ni caracteres de control")
+
+
+PW_DEFAULTS = {"minlen": 8, "dcredit": 0, "ucredit": 0, "lcredit": 0, "ocredit": 0,
+               "minclass": 0, "maxrepeat": 0, "usercheck": 1, "gecoscheck": 0, "enforce_for_root": 0}
+
+
+def get_policy():
+    """Política de contraseñas del servidor (libpwquality): pwquality.conf y las opciones de pam_pwquality."""
+    rules, src = dict(PW_DEFAULTS), []
+
+    def apply(k, v):
+        if k in rules:
+            try:
+                rules[k] = int(v)
+            except ValueError:
+                pass
+    for f in ["/etc/security/pwquality.conf", *sorted(glob.glob("/etc/security/pwquality.conf.d/*.conf"))]:
+        try:
+            for line in open(f):
+                line = line.split("#", 1)[0].strip()
+                if "=" in line:
+                    k, v = line.split("=", 1)
+                    apply(k.strip(), v.strip())
+            src.append(f)
+        except OSError:
+            pass
+    try:  # las opciones en la línea de PAM tienen prioridad sobre el archivo .conf
+        for line in open("/etc/pam.d/common-password"):
+            if line.lstrip().startswith("#") or "pam_pwquality.so" not in line:
+                continue
+            for tok in line.split():
+                if tok == "enforce_for_root":
+                    rules["enforce_for_root"] = 1
+                elif tok == "reject_username":
+                    rules["usercheck"] = 1
+                elif "=" in tok:
+                    k, v = tok.split("=", 1)
+                    apply(k, v)
+            src.append("/etc/pam.d/common-password")
+    except OSError:
+        pass
+    return {"rules": rules, "sources": src}
+
+
+@app.get("/api/password-policy", dependencies=[Depends(auth)])
+def password_policy():
+    return get_policy()
+
+
+def policy_issues(pw: str, user: str, R: dict, words=()) -> list:
+    """Misma comprobación que el panel en el navegador (sin diccionario ni difok)."""
+    out = []
+    n = lambda rx: len(re.findall(rx, pw))
+    if len(pw) < R["minlen"]:
+        out.append(f"mínimo {R['minlen']} caracteres")
+    for label, credit, k in (("dígitos", R["dcredit"], n(r"\d")), ("mayúsculas", R["ucredit"], n(r"[A-Z]")),
+                             ("minúsculas", R["lcredit"], n(r"[a-z]")), ("símbolos", R["ocredit"], n(r"[^A-Za-z0-9]"))):
+        if credit < 0 and k < -credit:
+            out.append(f"al menos {-credit} {label}")
+    classes = sum(1 for rx in (r"\d", r"[A-Z]", r"[a-z]", r"[^A-Za-z0-9]") if re.search(rx, pw))
+    if R["minclass"] > 0 and classes < R["minclass"]:
+        out.append(f"al menos {R['minclass']} tipos de caracteres")
+    if R["maxrepeat"] > 0 and re.search(r"(.)\1{%d,}" % R["maxrepeat"], pw):
+        out.append(f"más de {R['maxrepeat']} caracteres iguales seguidos")
+    if R["usercheck"] and len(user) >= 3 and user.lower() in pw.lower():
+        out.append("contiene el nombre de usuario")
+    if R["gecoscheck"] and any(w in pw.lower() for w in words):
+        out.append("contiene palabras de sus datos personales")
+    return out
+
+
+def shadow_entry(name: str):
+    try:
+        for line in open("/etc/shadow"):
+            f = line.rstrip("\n").split(":")
+            if f and f[0] == name and len(f) > 2:
+                return f
+    except OSError:
+        pass
+    return None
+
+
+def record_password(name: str, pw: str):
+    """Tras fijar una contraseña desde el panel, guarda si cumplía la política y la huella de su hash."""
+    f = shadow_entry(name)
+    if not f:
+        return
+    try:
+        words = [w for w in re.split(r"[^a-z0-9áéíóúñü]+", pwd.getpwnam(name).pw_gecos.split(",")[0].lower()) if len(w) > 3]
+    except KeyError:
+        words = []
+    why = policy_issues(pw, name, get_policy()["rules"], words)
+    with _db_lock:
+        _db.execute("INSERT OR REPLACE INTO pwaudit VALUES (?,?,?,?,?)",
+                    (name, hashlib.sha256(f[1].encode()).hexdigest(), 0 if why else 1, int(time.time()), "; ".join(why)))
+        _db.commit()
+
+
+def pw_status(name: str, ch: dict) -> dict:
+    """ok (verde) / bad (rojo) / none (sin contraseña) / unknown. El panel no ve contraseñas, solo el hash."""
+    f = shadow_entry(name)
+    if not f:
+        return {"state": "unknown", "reasons": ["No se pudo leer /etc/shadow"]}
+    h = f[1]
+    if h == "":
+        return {"state": "bad", "reasons": ["Sin contraseña: cualquiera puede entrar"]}
+    core = h.lstrip("!")
+    if core in ("", "*"):
+        return {"state": "none", "reasons": ["Sin contraseña (acceso solo por clave SSH)"]}
+    reasons = []
+    algo = {"$y$": "yescrypt", "$6$": "SHA-512", "$5$": "SHA-256", "$2": "bcrypt", "$1$": "MD5", "$7$": "scrypt"}
+    name_algo = next((v for k, v in algo.items() if core.startswith(k)), "DES")
+    if name_algo in ("MD5", "DES"):
+        reasons.append(f"Hash débil ({name_algo}); cambia la contraseña para regenerarlo")
+    try:
+        age = int(time.time() // 86400) - int(f[2])
+        mx = int(ch.get("Maximum number of days between password change", "99999"))
+        if 0 < mx < 99999 and age > mx:
+            reasons.append(f"Caducada: cambiada hace {age} días (máximo {mx})")
+    except ValueError:
+        age = None
+    with _db_lock:
+        row = _db.execute("SELECT h, ok, at, why FROM pwaudit WHERE user=?", (name,)).fetchone()
+    verified = None
+    if row and row[0] == hashlib.sha256(h.encode()).hexdigest():
+        verified = row[2]
+        if not row[1]:
+            reasons.append("Incumplía la política al establecerla desde el panel: " + (row[3] or ""))
+    state = "bad" if reasons else ("ok" if row and row[0] == hashlib.sha256(h.encode()).hexdigest() else "unknown")
+    if state == "unknown":
+        reasons.append("Cambiada fuera del panel: no se puede comprobar su fortaleza (el panel no ve la contraseña). Cámbiala desde aquí para verificarla.")
+    elif state == "ok":
+        reasons.append("Cumplía la política del servidor al establecerla desde el panel.")
+    return {"state": state, "reasons": reasons, "algo": name_algo, "age_days": age, "verified_at": verified}
 
 
 def human_user(name: str):
@@ -210,12 +352,45 @@ def kill_sessions(name: str):
             pass
 
 
+def last_logins() -> dict:
+    """uid -> (timestamp, host/tty) leyendo /var/log/lastlog (registros de 292 B: int32 tiempo, 32 B línea, 256 B host)."""
+    out, rec = {}, 292
+    try:
+        with open("/var/log/lastlog", "rb") as f:
+            for p in pwd.getpwall():
+                if not 1000 <= p.pw_uid < 65534:
+                    continue
+                f.seek(p.pw_uid * rec)
+                b = f.read(rec)
+                if len(b) < rec:
+                    continue
+                t = struct.unpack("<i", b[:4])[0]
+                if t > 0:
+                    host = b[36:].split(b"\0", 1)[0].decode(errors="replace") or b[4:36].split(b"\0", 1)[0].decode(errors="replace")
+                    out[p.pw_uid] = (t, host)
+    except OSError:
+        pass
+    return out
+
+
+def proc_counts() -> dict:
+    c = {}
+    for p in psutil.process_iter(["username"]):
+        u = p.info["username"]
+        if u:
+            c[u] = c.get(u, 0) + 1
+    return c
+
+
 @app.get("/api/users", dependencies=[Depends(auth)])
 def list_users():
-    sudo, online = sudoers(), logged_in()
+    sudo, online, ll, pc, emails = sudoers(), logged_in(), last_logins(), proc_counts(), get_emails()
     return [
         {"name": p.pw_name, "uid": p.pw_uid, "home": p.pw_dir, "shell": p.pw_shell,
-         "sudo": p.pw_name in sudo, "locked": locked(p.pw_name), "online": p.pw_name in online}
+         "sudo": p.pw_name in sudo, "locked": locked(p.pw_name), "online": p.pw_name in online,
+         "fullname": gecos_fields(p.pw_gecos)["fullname"], "email": emails.get(p.pw_name, ""),
+         "last_login": ll.get(p.pw_uid, (None, ""))[0], "last_host": ll.get(p.pw_uid, (None, ""))[1],
+         "procs": pc.get(p.pw_name, 0)}
         for p in pwd.getpwall() if 1000 <= p.pw_uid < 65534
     ]
 
@@ -236,6 +411,7 @@ def create_user(u: NewUser):
     run(cmd + [u.name])
     try:
         run(["chpasswd"], f"{u.name}:{u.password}\n")
+        record_password(u.name, u.password)
         if u.sudo:
             run(["usermod", "-aG", "sudo", u.name])
         if quota_enabled(quota_mount()):  # cuota por defecto para usuarios nuevos
@@ -255,6 +431,7 @@ def set_password(name: str, body: Password):
     human_user(name)
     check_password(body.password)
     run(["chpasswd"], f"{name}:{body.password}\n")
+    record_password(name, body.password)
     return {"ok": True}
 
 
@@ -273,6 +450,145 @@ def unlock(name: str):
     return {"ok": True}
 
 
+class ShellReq(BaseModel):
+    shell: str
+
+
+def allowed_shells() -> set:
+    """Shells válidas: las de /etc/shells más las de cuenta sin acceso."""
+    s = {"/usr/sbin/nologin", "/bin/false"}
+    try:
+        s |= {l.strip() for l in open("/etc/shells") if l.startswith("/")}
+    except OSError:
+        pass
+    return s
+
+
+@app.post("/api/users/{name}/shell", dependencies=[Depends(auth)])
+def set_shell(name: str, body: ShellReq):
+    human_user(name)
+    if body.shell not in allowed_shells():
+        raise HTTPException(400, "Shell no permitida")
+    run(["usermod", "-s", body.shell, name])
+    return {"ok": True}
+
+
+GECOS_KEYS = ("fullname", "room", "work_phone", "home_phone", "other")
+
+
+def gecos_fields(g: str) -> dict:
+    p = (g.split(",", 4) + [""] * 5)[:5]
+    return dict(zip(GECOS_KEYS, p))
+
+
+def expire_iso(v):
+    """'Jan 05, 2027' (chage en inglés) -> '2027-01-05'; None si no caduca."""
+    if not v or v == "never":
+        return None
+    try:
+        return datetime.datetime.strptime(v, "%b %d, %Y").date().isoformat()
+    except ValueError:
+        return None
+
+
+class Expire(BaseModel):
+    date: str | None = None
+
+
+@app.post("/api/users/{name}/expire", dependencies=[Depends(auth)])
+def set_expire(name: str, body: Expire):
+    human_user(name)
+    if locked(name):
+        raise HTTPException(409, "La cuenta está bloqueada; desbloquéala antes de cambiar su fecha de expiración")
+    if body.date:
+        try:
+            arg = datetime.date.fromisoformat(body.date).isoformat()
+        except ValueError:
+            raise HTTPException(400, "Fecha no válida")
+    else:
+        arg = "-1"  # nunca caduca
+    run(["chage", "-E", arg, name])
+    return {"ok": True}
+
+
+@app.get("/api/users/{name}/info", dependencies=[Depends(auth)])
+def user_info(name: str):
+    pw = human_user(name)
+    env = {**os.environ, "LC_ALL": "C"}  # chage en inglés para leer las claves
+    out = subprocess.run(["chage", "-l", name], capture_output=True, text=True, env=env).stdout
+    ch = {}
+    for line in out.splitlines():
+        if ":" in line:
+            k, v = line.split(":", 1)
+            ch[k.strip()] = v.strip()
+    created = None
+    try:  # fecha de creación del home (birth time); en sistemas sin soporte devuelve 0
+        b = subprocess.run(["stat", "-c", "%W", pw.pw_dir], capture_output=True, text=True).stdout.strip()
+        if b.isdigit() and int(b) > 0:
+            created = int(b)
+    except OSError:
+        pass
+    try:
+        primary = grp.getgrgid(pw.pw_gid).gr_name
+    except KeyError:
+        primary = str(pw.pw_gid)
+    return {**gecos_fields(pw.pw_gecos), "email": get_emails().get(name, ""), "mail_configured": mail_configured(), "pw": pw_status(name, ch), "gid": pw.pw_gid,
+            "primary_group": primary, "created": created,
+            "password_last_change": ch.get("Last password change"),
+            "password_expires": ch.get("Password expires"),
+            "account_expires": ch.get("Account expires"),
+            "account_expires_iso": expire_iso(ch.get("Account expires"))}
+
+
+class Gecos(BaseModel):
+    fullname: str = ""
+    room: str = ""
+    work_phone: str = ""
+    home_phone: str = ""
+    other: str = ""
+
+
+@app.post("/api/users/{name}/gecos", dependencies=[Depends(auth)])
+def set_gecos(name: str, body: Gecos):
+    human_user(name)
+    vals = [getattr(body, k).strip() for k in GECOS_KEYS]
+    for i, v in enumerate(vals):
+        if len(v) > 128 or any(c in v for c in ":\n\r\0") or (i < 4 and "," in v):
+            raise HTTPException(400, "Datos no válidos (sin dos puntos ni saltos de línea; comas solo en «Otros»; máx. 128)")
+    run(["usermod", "-c", ",".join(vals).rstrip(","), name])
+    return {"ok": True}
+
+
+class EmailReq(BaseModel):
+    email: str = ""
+
+
+@app.post("/api/users/{name}/email", dependencies=[Depends(auth)])
+def set_email(name: str, body: EmailReq):
+    human_user(name)
+    e = body.email.strip()
+    if e and (len(e) > 254 or not EMAIL_RE.match(e)):
+        raise HTTPException(400, "Correo no válido")
+    with _db_lock:
+        if e:
+            _db.execute("INSERT OR REPLACE INTO emails VALUES (?, ?)", (name, e))
+        else:
+            _db.execute("DELETE FROM emails WHERE user = ?", (name,))
+        _db.commit()
+    return {"ok": True}
+
+
+@app.post("/api/users/{name}/email/test", dependencies=[Depends(auth)])
+def test_email(name: str):
+    human_user(name)
+    to = get_emails().get(name)
+    if not to:
+        raise HTTPException(409, "El usuario no tiene correo guardado")
+    host = os.uname().nodename
+    send_mail(to, f"Prueba desde {host}", f"Hola {name},\n\nEste es un correo de prueba enviado desde el panel del servidor {host}.\n")
+    return {"ok": True, "to": to}
+
+
 @app.post("/api/users/{name}/sudo/{state}", dependencies=[Depends(auth)])
 def sudo_toggle(name: str, state: str):
     if state not in ("on", "off"):
@@ -284,11 +600,42 @@ def sudo_toggle(name: str, state: str):
 
 @app.delete("/api/users/{name}", dependencies=[Depends(auth)])
 def delete_user(name: str, remove_home: bool = False):
-    human_user(name)
+    pw = human_user(name)
     if name in logged_in():
         raise HTTPException(409, "El usuario tiene una sesión activa; bloquéalo primero")
-    run(["userdel"] + (["-r"] if remove_home else []) + [name])
-    return {"ok": True}
+    home = os.path.normpath(pw.pw_dir)
+    r = subprocess.run(["userdel"] + (["-r"] if remove_home else []) + [name], capture_output=True, text=True)
+    gone = not pwd_has(name)
+    if not gone:
+        raise HTTPException(400, (r.stderr or r.stdout).strip() or "No se pudo eliminar al usuario")
+    removed, note = None, (r.stderr or "").strip()
+    if remove_home:
+        # userdel -r se salta el home si no es del usuario, está en otro montaje, etc.: lo borramos nosotros si es seguro
+        if os.path.lexists(home):
+            parent = os.path.dirname(home)
+            ok_place = (parent == USERS_ROOT or parent == "/home") and home not in (USERS_ROOT, "/home") \
+                and not os.path.islink(home) and not os.path.ismount(home) and os.path.realpath(parent) == parent
+            if ok_place:
+                subprocess.run(["rm", "-rf", "--one-file-system", "--", home], capture_output=True)
+            else:
+                note = f"No se borró {home}: ruta fuera de {USERS_ROOT} y /home"
+        removed = not os.path.lexists(home)
+        if not removed and not note:
+            note = f"No se pudo borrar {home}"
+    with _db_lock:
+        _db.execute("DELETE FROM emails WHERE user = ?", (name,))
+        _db.execute("DELETE FROM pwaudit WHERE user = ?", (name,))
+        _db.commit()
+    log.info("user.delete name=%s remove_home=%s removed=%s", name, remove_home, removed)
+    return {"ok": True, "home": home, "home_removed": removed, "note": note}
+
+
+def pwd_has(name: str) -> bool:
+    try:
+        pwd.getpwnam(name)
+        return True
+    except KeyError:
+        return False
 
 
 # ---------- grupos ----------
@@ -449,6 +796,45 @@ if "raid" not in {r[1] for r in _db.execute("PRAGMA table_info(samples)")}:  # m
     _db.execute("ALTER TABLE samples ADD COLUMN raid REAL")
 _db.commit()
 _db_lock = threading.Lock()
+
+# ---------- correo de los usuarios (guardado en el SQLite del panel, no en /etc/passwd) ----------
+_db.execute("CREATE TABLE IF NOT EXISTS emails (user TEXT PRIMARY KEY, email TEXT)")
+_db.execute("CREATE TABLE IF NOT EXISTS pwaudit (user TEXT PRIMARY KEY, h TEXT, ok INTEGER, at INTEGER, why TEXT)")
+_db.commit()
+EMAIL_RE = re.compile(r"^[^@\s:,;<>\"']+@[^@\s:,;<>\"']+\.[^@\s:,;<>\"']+$")
+SMTP_HOST = os.environ.get("DASH_SMTP_HOST", "")
+SMTP_PORT = int(os.environ.get("DASH_SMTP_PORT", "587"))
+SMTP_USER = os.environ.get("DASH_SMTP_USER", "")
+SMTP_PASS = os.environ.get("DASH_SMTP_PASS", "")
+SMTP_FROM = os.environ.get("DASH_SMTP_FROM", "") or SMTP_USER
+SMTP_SECURITY = os.environ.get("DASH_SMTP_SECURITY", "starttls").lower()  # starttls | ssl | none
+
+
+def get_emails() -> dict:
+    with _db_lock:
+        return dict(_db.execute("SELECT user, email FROM emails").fetchall())
+
+
+def mail_configured() -> bool:
+    return bool(SMTP_HOST and SMTP_FROM)
+
+
+def send_mail(to: str, subject: str, body: str):
+    if not mail_configured():
+        raise HTTPException(409, "SMTP sin configurar (DASH_SMTP_HOST y DASH_SMTP_FROM en /etc/server-dashboard.env)")
+    msg = EmailMessage()
+    msg["From"], msg["To"], msg["Subject"] = SMTP_FROM, to, subject
+    msg.set_content(body)
+    try:
+        cls = smtplib.SMTP_SSL if SMTP_SECURITY == "ssl" else smtplib.SMTP
+        with cls(SMTP_HOST, SMTP_PORT, timeout=15) as c:
+            if SMTP_SECURITY == "starttls":
+                c.starttls()
+            if SMTP_USER:
+                c.login(SMTP_USER, SMTP_PASS)
+            c.send_message(msg)
+    except (smtplib.SMTPException, OSError) as ex:
+        raise HTTPException(502, f"No se pudo enviar: {ex}")
 
 
 def cpu_times():

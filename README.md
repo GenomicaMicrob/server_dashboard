@@ -1,44 +1,48 @@
 # Server Dashboard (Ubuntu)
 
+Versión 1.0.0 · [CHANGELOG](CHANGELOG.md) · Licencia MIT
+
 ---
 En la Mac
 
 ```bash
-ssh -p 2026 -L 8080:127.0.0.1:8080 adminmzt@187.141.201.50
+ssh -p tu-puerto -L 8080:127.0.0.1:8080 tu-usuario@tu-servidor
 ```
-Entra a <http://localhost:8080> con `admin` (ver login.md)
+Entra a <http://localhost:8080> con `admin` y la contraseña de `/etc/server-dashboard.env`.
+
+Para actualizar el servidor desde el Mac: `deploy/deploy.sh` (sube, copia a `/opt/server-dashboard` y reinicia; `--pip` reinstala dependencias).
  
  ---
  
-Panel web ligero para vigilar los recursos de un servidor Ubuntu y administrar sus usuarios.
+Panel web ligero para vigilar los recursos de un servidor Ubuntu y administrar sus usuarios. Junto al nombre del servidor muestra la versión de Ubuntu, el kernel, los hilos y la RAM.
 Un solo proceso Python (FastAPI + psutil), sin base de datos externa y sin dependencias de CDN: funciona sin salida a Internet.
 
 | Pestaña | Qué hace |
 |---|---|
-| **Recursos** | CPU total y por núcleo, carga, RAM, swap, discos, tráfico de red, temperaturas, uptime y top 8 procesos. Se refresca cada 2 s. |
-| **Discos** | Inventario de los discos físicos: modelo, tipo (SSD/HDD), capacidad, particiones, **espacio total, usado y libre** por sistema de archivos, y estado de los **arrays RAID** (`/proc/mdstat`: nivel, discos caídos, reconstrucción en curso). |
+| **Recursos** | CPU total y por núcleo (cuadrícula compacta, pensada para muchos núcleos), carga, RAM, swap, discos, tráfico de red, temperaturas, uptime y top 8 procesos de usuarios (con opción de incluir root y sistema). Se refresca cada 2 s. |
+| **Discos** | Inventario de los discos físicos, con el **punto de montaje** (`/raid1`, `/boot`…) como título de cada tarjeta: modelo, tipo (SSD/HDD), capacidad, particiones, **espacio total, usado y libre** por sistema de archivos, y estado de los **arrays RAID** (`/proc/mdstat`: nivel, discos caídos, reconstrucción en curso). |
 | **Espacio** | Tamaño total del home de cada usuario de `/raid1/users/` (lista ordenada de mayor a menor) y, al hacer clic en uno, un **explorador gráfico** con barras de tamaño por carpeta para entrar, seleccionar y **eliminar** y así liberar espacio. |
-| **Usuarios** | Crear, cambiar contraseña, dar/quitar `sudo`, bloquear/desbloquear (cierra sesiones activas) y eliminar (con o sin home). Detalle por usuario: grupos y claves SSH. |
-| **Grupos** | Crear y eliminar grupos. La pertenencia se edita desde el detalle de cada usuario. |
+| **Usuarios** | Crear, buscar, filtrar y ordenar (por nombre, UID, último acceso o procesos), ver quién lleva tiempo sin conectarse y eliminar (con o sin home). El **Detalle** de cada usuario reúne y permite editar todos sus datos: nombre completo, shell, sudo, bloqueo, contraseña, expiración de la cuenta, cuota, grupos y claves SSH. |
+| **Grupos** | Crear y eliminar grupos, con buscador y filtros para acortar la lista. La pertenencia se edita desde el detalle de cada usuario. |
 | **Historial** | CPU, memoria, red y disco `/` de la última hora, 6 h, 24 h o 7 días (SQLite, una muestra cada 10 s). |
 
-> Instalación, configuración y operación: [INSTALL.md](INSTALL.md).
+> Instalación, configuración y operación: [INSTALL.md](docs/INSTALL.md).
 
 ## Guía del dashboard (cómo leerlo)
 
 Todo se actualiza solo; la barra superior muestra **en vivo** (verde) o **sin conexión** (rojo, si el túnel o el servicio caen). Los colores siguen una regla fija: **verde** menos de 65 %, **naranja** 65–85 %, **rojo** más de 85 %.
 
 ### Recursos
-- **CPU:** porcentaje de uso global. «Núcleos» muestra cada uno; un solo núcleo al 100 % con el resto libre suele ser un proceso que no se reparte.
+- **CPU:** porcentaje de uso global. «Núcleos» muestra una celda por núcleo, coloreada según su uso, con un resumen (media, máximo y cuántos pasan del 80 %); pasa el cursor sobre una celda para ver su porcentaje. Un solo núcleo al 100 % con el resto libre suele ser un proceso que no se reparte.
 - **Carga (`load`)**, tres números: promedio de procesos activos o esperando en el último 1, 5 y 15 minutos. Compáralos con tu número de núcleos: carga igual al número de núcleos = CPU saturada. Alta carga con CPU baja suele indicar procesos esperando disco (útil si el RAID va lento).
 - **Memoria:** «usada» = total − *disponible*; **no** cuenta la caché de disco, que Linux libera cuando hace falta (es el mismo criterio que `free -h` en la columna *used*). Que la RAM «parezca llena» en `top` no es un problema; preocúpate si esta cifra sube mucho **y** el swap crece.
 - **Swap:** si está en uso sostenido, el servidor se está quedando sin RAM.
 - **Red:** velocidad de entrada (↓) y salida (↑) en bytes por segundo, sumando todas las interfaces.
-- **Procesos:** los 8 con más CPU. La primera lectura tras abrir la página puede mostrar 0 %; se corrige en el siguiente refresco.
+- **Procesos:** los 8 con más CPU **de usuarios creados** (UID 1000–65533). Marca «incluir root y sistema» para ver todos. La primera lectura tras abrir la página puede mostrar 0 %; se corrige en el siguiente refresco.
 - **Temperatura:** solo aparece si el servidor expone sensores (en máquinas virtuales no).
 
 ### Discos
-- Una tarjeta por disco físico, con sus particiones y, debajo, cuánto está **usado y libre** de cada sistema de archivos montado. Arriba, el total sumando cada sistema de archivos una sola vez (un RAID no se cuenta doble).
+- Una tarjeta por disco físico: arriba, en grande, su punto de montaje y debajo `/dev/…`; luego sus particiones y, debajo, cuánto está **usado y libre** de cada sistema de archivos montado. Arriba, el total sumando cada sistema de archivos una sola vez (un RAID no se cuenta doble).
 - **Arrays RAID:** `disco OK` / `disco caído` por cada miembro (equivale al `[UU]` / `[_U]` de `/proc/mdstat`). **DEGRADADO** en rojo = el array sigue funcionando pero sin redundancia: hay que reemplazar el disco. Si ves «resync/recovery X %», se está reconstruyendo.
 
 ### Espacio
@@ -48,13 +52,21 @@ Todo se actualiza solo; la barra superior muestra **en vivo** (verde) o **sin co
 - Para borrar: marca las casillas → **Eliminar seleccionados** → revisa la lista y el espacio a liberar → confirma. Es **definitivo** (no hay papelera).
 
 ### Usuarios
-- **Estado:** `en línea` = tiene una sesión abierta ahora; `sudo` = pertenece al grupo sudo; `bloqueado` = no puede entrar.
-- **Bloquear** invalida su contraseña, caduca la cuenta (así tampoco entra con clave SSH) y cierra sus sesiones interactivas (shells y SSH). Los programas que ya estaban en segundo plano (`nohup`, etc.) siguen corriendo. **Desbloquear** revierte el bloqueo de la cuenta. Sus archivos no se tocan.
-- **Eliminar** no deja borrar a alguien con sesión activa: bloquéalo antes. Te pregunta si borrar también su home.
-- **Detalle:** marca o desmarca los grupos del usuario (su grupo primario no se puede quitar) y gestiona sus **claves SSH** autorizadas: pega la clave pública completa (`ssh-ed25519 AAAA… comentario`) para añadirla.
+- **Tabla:** usuario (con su nombre completo debajo), UID, estado, último acceso y home; el buscador también encuentra por nombre completo. El nombre es clicable y abre el **Detalle** (igual que el botón *Detalle*); el home abre un diálogo con su contenido, útil para decidir si la cuenta se puede borrar.
+- **Estado:** `en línea` = tiene una sesión abierta ahora; `sudo` = pertenece al grupo sudo; `bloqueado` = no puede entrar; `N proc.` = procesos en ejecución.
+- **Último acceso:** sale de `/var/log/lastlog` (solo inicios de sesión; `nunca` si no hay registro). Si lleva más de 30 días sin entrar pero tiene procesos corriendo (`nohup`, `screen`, Jupyter…), aparece **activo sin login**.
+- **Buscar, filtrar y ordenar:** buscador por nombre; filtros «sin acceso > 30 días / 90 días / 6 meses / 1 año», «nunca han entrado», «inactivos sin procesos», «en línea» y «con procesos activos»; orden A–Z, Z–A, último acceso (más antiguo o más reciente), UID y más procesos.
+- **Eliminar** no deja borrar a alguien con sesión activa: bloquéalo antes. Te muestra el home y pregunta si borrarlo también (casilla desmarcada por defecto). Si `userdel -r` no lo borra, el panel lo borra él mismo cuando está directamente dentro de `DASH_USERS_ROOT` o `/home`, y el aviso indica si el home se borró o no.
+- **Detalle** (clic en el nombre o en *Detalle*), en cuatro paneles:
+  - **Datos personales:** los cinco subcampos GECOS, editables con un solo botón: nombre completo, oficina, teléfono de trabajo, teléfono de casa y «Otros» (laboratorio, puesto…). Sin comas ni dos puntos (las comas solo se aceptan en «Otros»).
+  - **Correo:** se guarda aparte (en el SQLite del panel, no en `/etc/passwd`) para usarlo en avisos; el buscador también lo encuentra. **Enviar prueba** manda un correo de prueba al guardado; requiere configurar SMTP (`DASH_SMTP_*`, ver INSTALL.md). Al eliminar al usuario se borra su correo.
+  - **Acceso:** estado con **Bloquear / Desbloquear**, UID/GID, fecha de creación del home, shell (editable; solo shells de `/etc/shells`, `nologin` o `false`), último acceso, procesos y casilla **sudo**. Bloquear invalida su contraseña, caduca la cuenta (así tampoco entra con clave SSH) y cierra sus sesiones interactivas; los programas en segundo plano siguen corriendo y sus archivos no se tocan.
+  - **Seguridad:** una **bandera de fortaleza**: 🟢 *Segura* (se fijó desde el panel y cumplía la política del servidor), 🔴 *Insegura* (incumplía la política al fijarla, hash débil MD5/DES, contraseña vacía o caducada) o gris *Sin verificar* (se cambió fuera del panel: el panel no ve contraseñas, solo su hash, así que no puede juzgarla; cámbiala desde aquí para verificarla). Además: fecha del último cambio de contraseña, **Cambiar** contraseña (el diálogo muestra la **política de contraseñas del servidor** y avisa en vivo si la nueva no la cumple; puedes guardarla igualmente tras confirmar, salvo que el servidor use `enforce_for_root`: entonces se bloquea, porque PAM la rechazaría; también revisa `reject_username` y `gecoscheck`), cuándo expira y **fecha de expiración de la cuenta** (vacía = nunca caduca; con la cuenta bloqueada no se puede cambiar).
+  - **Almacenamiento:** home, tamaño (según la última medición de Espacio) y **cuota** con barra de uso y límites blando y duro editables.
+  - Debajo, los **grupos** (píldoras marcables; el primario no se puede quitar) y las **claves SSH** autorizadas: pega la clave pública completa (`ssh-ed25519 AAAA… comentario`) para añadirla.
 
 ### Grupos
-Crear y eliminar grupos (solo los normales, más `sudo` y `docker`). Un grupo que es primario de algún usuario no se puede eliminar. Los miembros se asignan desde el detalle de cada usuario.
+Crear y eliminar grupos (solo los normales, más `sudo` y `docker`). Un grupo que es primario de algún usuario no se puede eliminar. Los miembros se asignan desde el detalle de cada usuario. La lista tiene buscador (por grupo o miembro) y casillas para mostrar los grupos del sistema y solo los que tienen miembros.
 
 ### Historial
 Gráficas de CPU, memoria, red, disco `/` y **disco `/raid1`** de 1 h, 6 h, 24 h o 7 d (una muestra cada 10 s; en rangos largos se promedian). Sirve para responder «¿qué pasó anoche?» o ver tendencias. Se guarda 7 días y no se pierde al reiniciar el servicio.
@@ -64,8 +76,10 @@ Gráficas de CPU, memoria, red, disco `/` y **disco `/raid1`** de 1 h, 6 h, 24 h
 |---|---|
 | Saber quién está llenando el RAID | **Espacio** → la primera fila → clic (el explorador ya ordena de mayor a menor) |
 | Comprobar la salud del RAID | **Discos** → tarjeta «Arrays RAID» |
-| Dar acceso con clave SSH a alguien | **Usuarios** → Detalle → pegar clave pública |
-| Cortar el acceso a alguien sin borrarlo | **Usuarios** → Bloquear |
+| Dar acceso con clave SSH a alguien | **Usuarios** → clic en el nombre → pegar clave pública |
+| Encontrar cuentas que ya no se usan | **Usuarios** → filtro «Sin acceso > 90 días» o «Inactivos sin procesos» |
+| Poner fecha de caducidad a una cuenta | **Usuarios** → Detalle → Seguridad → Cuenta expira |
+| Cortar el acceso a alguien sin borrarlo | **Usuarios** → clic en el nombre → Bloquear |
 | Ver si el servidor anda justo de recursos | **Recursos** (ahora) o **Historial** (tendencia) |
 
 **Aviso de llenado:** en la cabecera aparece un aviso cuando `/raid1` supera el 90 % (naranja) o el 95 % (rojo). Solo se ve con el panel abierto.
@@ -94,8 +108,10 @@ Notas:
 - Solo se pueden modificar usuarios con UID 1000–65533 y grupos con GID 1000 o más, más `sudo` y `docker`. `root` y las cuentas de sistema quedan fuera.
 - No se puede eliminar a un usuario con sesión activa: bloquéalo primero.
 - Las claves SSH se leen y escriben con los permisos del propio usuario (`runuser`), para que un enlace simbólico en su home no engañe a root. Las claves con opciones delante, como `command="..."`, no se muestran en el panel pero se conservan.
+- **Contraseñas:** el panel nunca las ve ni las guarda. Al fijarlas, solo registra si cumplían la política del servidor y una huella (SHA-256) del hash, en la tabla `pwaudit` del SQLite. Si el hash cambia (p. ej. alguien usó `passwd`), la bandera de fortaleza vuelve a «sin verificar».
+- **Correos y datos personales** se guardan en el SQLite del panel (tablas `emails` y `pwaudit`), no en `/etc/passwd`. Al eliminar un usuario, sus filas se borran.
 - **Borrar archivos es la acción más destructiva del panel**: opera como root sobre cualquier ruta no protegida. Revisa siempre la lista de confirmación.
-- Cuidado al bloquearte a ti mismo: no bloquees ni quites `sudo` a `adminmzt` mientras no tengas otra vía de entrada.
+- Cuidado al bloquearte a ti mismo: no bloquees ni quites `sudo` a la cuenta con la que entras por SSH mientras no tengas otra vía de entrada.
 
 ## API
 
@@ -103,11 +119,17 @@ Todas las rutas piden autenticación Basic. Las que no son `GET` exigen además 
 
 | Método y ruta | Descripción |
 |---|---|
-| `GET /api/stats` | Instantánea de recursos |
+| `GET /api/stats[?all_procs=true]` | Instantánea de recursos (procesos solo de usuarios salvo `all_procs`) y datos del sistema |
 | `GET /api/history?range=1h\|6h\|24h\|7d` | Serie histórica |
-| `GET /api/users` · `POST /api/users` | Listar · crear (`name`, `password`, `sudo`) |
+| `GET /api/users` · `POST /api/users` | Listar (con shell, último acceso y procesos) · crear (`name`, `password`, `sudo`) |
 | `DELETE /api/users/{u}?remove_home=true` | Eliminar |
+| `GET /api/users/{u}/info` | Datos de la cuenta: nombre completo, datos GECOS, GID, grupo principal, fecha de creación, contraseña y expiración |
+| `GET /api/password-policy` | Política de contraseñas del servidor (`pwquality.conf` y opciones de `pam_pwquality`) |
 | `POST /api/users/{u}/password` | Cambiar contraseña |
+| `POST /api/users/{u}/gecos` | Datos personales (`fullname`, `room`, `work_phone`, `home_phone`, `other`) |
+| `POST /api/users/{u}/email` · `/email/test` | Guardar correo (`email`, vacío lo borra) · enviar correo de prueba |
+| `POST /api/users/{u}/shell` | Cambiar shell (`shell`) |
+| `POST /api/users/{u}/expire` | Fecha de expiración de la cuenta (`date` ISO; vacía = nunca) |
 | `POST /api/users/{u}/lock` · `/unlock` | Bloquear · desbloquear |
 | `POST /api/users/{u}/sudo/on\|off` | Dar o quitar sudo |
 | `GET/POST/DELETE /api/users/{u}/keys` | Claves SSH (`DELETE ?fp=SHA256:...`) |
@@ -124,14 +146,17 @@ Todas las rutas piden autenticación Basic. Las que no son `GET` exigen además 
 
 ## Solución de problemas
 
-Ver la tabla de [INSTALL.md](INSTALL.md#problemas).
+Ver la tabla de [INSTALL.md](docs/INSTALL.md#problemas).
 
 ## Estructura
 
 ```
-INSTALL.md                     instalación y operación
+docs/INSTALL.md                instalación y operación
+docs/Cuotas.md                 guía de cuotas de disco
+deploy/deploy.sh               sube, copia y reinicia el servicio (desde tu equipo)
+deploy/install.sh              instala o actualiza en el servidor
 app.py                         API + sampler del historial
 static/index.html              interfaz (HTML/CSS/JS sin dependencias)
 requirements.txt               fastapi, uvicorn, psutil
-biobacter-dashboard.service    unidad systemd
+deploy/biobacter-dashboard.service  unidad systemd
 ```

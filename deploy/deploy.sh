@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # Sube el panel al servidor, lo copia a /opt/server-dashboard y reinicia el servicio.
-# Uso: ./deploy.sh        (añade --pip para reinstalar dependencias)
+# Uso: deploy/deploy.sh        (añade --pip para reinstalar dependencias)
 set -euo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 
-HOST="${DEPLOY_HOST:-adminmzt@187.141.201.50}"
-PORT="${DEPLOY_PORT:-2026}"
+# Host y puerto viven en deploy/deploy.env (no va al repositorio; ver deploy/deploy.env.example)
+[[ -f deploy/deploy.env ]] && source deploy/deploy.env
+: "${DEPLOY_HOST:?Define DEPLOY_HOST (usuario@servidor) en deploy/deploy.env}"
+HOST="$DEPLOY_HOST"
+PORT="${DEPLOY_PORT:-22}"
 DEST=/opt/server-dashboard
 TMP=/tmp/server-dashboard-upload
 SSHO=(-p "$PORT" -o ControlMaster=auto -o ControlPath=/tmp/dash-deploy-%C -o ControlPersist=60)

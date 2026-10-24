@@ -1,6 +1,6 @@
 # Instalación y operación
 
-Qué hace el dashboard y cómo se usa: [README.md](README.md).
+Qué hace el dashboard y cómo se usa: [README.md](../README.md).
 
 ## Cómo queda montado
 
@@ -12,19 +12,23 @@ Qué hace el dashboard y cómo se usa: [README.md](README.md).
 | Historial y tamaños de homes | SQLite en `/var/lib/server-dashboard/history.db` (`StateDirectory=` del servicio) |
 | Escucha | `127.0.0.1:8080`, solo loopback. Se accede por túnel SSH; no hay que abrir ningún puerto en el firewall |
 
-Servidor: `187.141.201.50`, SSH en el puerto `2026`, usuario `adminmzt` (con `sudo`). Ubuntu 24.04, Python 3.12.
+Servidor: `tu-servidor`, SSH en el puerto `tu-puerto`, usuario `tu-usuario` (con `sudo`). Ubuntu 24.04, Python 3.12.
 
 ## 1. Subir el proyecto (desde el Mac)
 
 ```bash
 cd ~/Documents/Bioinformatica/biobacter/Biobacter_Dashboard
-rsync -av -e "ssh -p 2026" --exclude venv --exclude '*.db' --exclude '.*' --exclude __pycache__ ./ adminmzt@187.141.201.50:~/server-dashboard/
+rsync -av -e "ssh -p tu-puerto" --exclude venv --exclude '*.db' --exclude '.*' --exclude __pycache__ ./ tu-usuario@tu-servidor:~/server-dashboard/
 ```
 
 ## 2. Instalar (en el servidor)
 
+**Forma rápida:** en el servidor, desde la carpeta subida, `sudo ~/server-dashboard/deploy/install.sh [carpeta_de_homes]` (por defecto `/home`). Hace todo lo de abajo, genera la contraseña y la muestra una vez. Sirve también para actualizar sin perder `/etc/server-dashboard.env`. Sube antes también la carpeta `deploy/` (el `rsync` del paso 1 ya los incluye).
+
+**A mano:**
+
 ```bash
-ssh -p 2026 adminmzt@187.141.201.50
+ssh -p tu-puerto tu-usuario@tu-servidor
 
 sudo apt update && sudo apt install -y python3-venv quota
 
@@ -34,11 +38,11 @@ cd /opt/server-dashboard
 sudo python3 -m venv venv
 sudo venv/bin/pip install -r requirements.txt
 
-# usuario "admin" + contraseña aleatoria para entrar al PANEL (no es la de adminmzt)
+# usuario "admin" + contraseña aleatoria para entrar al PANEL (no es la de tu-usuario)
 printf 'DASH_USER=admin\nDASH_PASS=%s\n' "$(openssl rand -base64 18)" | sudo tee /etc/server-dashboard.env >/dev/null
 sudo chmod 600 /etc/server-dashboard.env
 
-sudo cp ~/server-dashboard/biobacter-dashboard.service /etc/systemd/system/
+sudo cp ~/server-dashboard/deploy/biobacter-dashboard.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now biobacter-dashboard
 ```
@@ -62,7 +66,7 @@ Si arranca con `failed`, el journal lo explica. Lo habitual es que falte `/etc/s
 ## 4. Acceder (túnel SSH)
 
 ```bash
-ssh -p 2026 -L 8080:127.0.0.1:8080 adminmzt@187.141.201.50
+ssh -p tu-puerto -L 8080:127.0.0.1:8080 tu-usuario@tu-servidor
 ```
 
 Con la sesión abierta, entra a <http://localhost:8080> con `admin` y la contraseña del paso 2. El túnel solo hace falta mientras miras el panel; el servicio y el historial siguen corriendo sin él.
@@ -71,9 +75,9 @@ Atajo en `~/.ssh/config` del Mac (`ssh mzt` y listo):
 
 ```
 Host mzt
-    HostName 187.141.201.50
-    Port 2026
-    User adminmzt
+    HostName tu-servidor
+    Port tu-puerto
+    User tu-usuario
     LocalForward 8080 127.0.0.1:8080
 ```
 
@@ -100,10 +104,15 @@ Se define en `/etc/server-dashboard.env`; tras editarlo, `sudo systemctl restart
 | `DASH_PORT` | `8080` | Puerto |
 | `DASH_QUOTA_SOFT_GB` | `15` | Límite blando por defecto de cada usuario, en GiB (avisa) |
 | `DASH_QUOTA_HARD_GB` | `20` | Límite duro por defecto, en GiB (impide seguir escribiendo) |
+| `DASH_SMTP_HOST` | – | Servidor SMTP para enviar correos (opcional; sin él el botón «Enviar prueba» queda desactivado) |
+| `DASH_SMTP_PORT` | `587` | Puerto SMTP |
+| `DASH_SMTP_SECURITY` | `starttls` | `starttls`, `ssl` o `none` |
+| `DASH_SMTP_USER` / `DASH_SMTP_PASS` | – | Credenciales SMTP (si el servidor las pide) |
+| `DASH_SMTP_FROM` | `DASH_SMTP_USER` | Remitente de los correos |
 
 ## Cuotas de disco
 
-Los límites por usuario necesitan cuotas activas en el sistema de archivos de `/raid1` (ext4). Se configuran una sola vez, con el volumen desmontado:
+Los límites por usuario necesitan cuotas activas en el sistema de archivos de `/raid1` (ext4). Se configuran una sola vez, con el volumen desmontado (guía completa con comprobaciones y reversión: [docs/Cuotas.md](Cuotas.md)):
 
 ```bash
 DEV=$(findmnt -no SOURCE /raid1)
@@ -137,7 +146,7 @@ sudo journalctl -u biobacter-dashboard -f                    # logs en vivo
 sudo journalctl -u biobacter-dashboard | grep fs.delete      # qué se borró desde el panel
 ```
 
-**Actualizar:** repite el `rsync` del paso 1 y, en el servidor:
+**Actualizar:** lo más simple es `deploy/deploy.sh` desde el Mac (sube, copia y reinicia; `--pip` reinstala dependencias). A mano, repite el `rsync` del paso 1 y, en el servidor:
 
 ```bash
 sudo cp -r ~/server-dashboard/{app.py,static,requirements.txt} /opt/server-dashboard/
@@ -165,8 +174,8 @@ Para instalarlo en un servidor distinto (p. ej. el de un colega), el procedimien
 
 | Qué | Dónde cambiarlo |
 |---|---|
-| Host, puerto SSH y usuario | `deploy.sh` (o variables `DEPLOY_HOST` y `DEPLOY_PORT`) y los comandos `ssh`/`rsync` de este archivo |
-| Usuario y contraseña del panel | `/etc/server-dashboard.env`. Genera una nueva (paso 2); **no copies** la del servidor original ni el archivo `login.md` |
+| Host, puerto SSH y usuario | `deploy/deploy.env` (`DEPLOY_HOST`, `DEPLOY_PORT`; ver `deploy/deploy.env.example`) y los comandos `ssh`/`rsync` de este archivo |
+| Usuario y contraseña del panel | `/etc/server-dashboard.env`. Genera una nueva (paso 2); **no copies** la del servidor original |
 | Carpeta de los homes | `DASH_USERS_ROOT` en el env (por defecto `/raid1/users`). Si en su servidor los homes están en `/home`, pon `DASH_USERS_ROOT=/home` |
 | Límites de cuota por defecto | `DASH_QUOTA_SOFT_GB` y `DASH_QUOTA_HARD_GB` |
 
@@ -179,9 +188,9 @@ Para instalarlo en un servidor distinto (p. ej. el de un colega), el procedimien
 - **Cuotas:** solo si quiere límites por usuario. Requiere ext4 y seguir la sección «Cuotas de disco». Si no, el panel lo avisa y no aplica límites.
 - **RAID:** si no tiene RAID por software, la sección de RAID simplemente aparece vacía.
 
-**4. Detalles cosméticos con el nombre de mi servidor:** el título de la gráfica del historial dice literalmente «/raid1 %», el aviso de llenado menciona `/raid1`, la unidad se llama `biobacter-dashboard` (renómbrala junto con los comandos `systemctl`/`journalctl` si quiere otro nombre) y la descripción del `.service` dice «Biobacter». No afectan al funcionamiento.
+**4. Nombres:** la unidad se llama `biobacter-dashboard` (renómbrala junto con los comandos `systemctl`/`journalctl` si quiere otro nombre) y la descripción del `.service` dice «Biobacter». No afectan al funcionamiento.
 
-**5. Antes de usarlo:** el usuario `adminmzt` que se cita en este documento y en el README es el administrador de mi servidor; en el suyo será otro. No bloquees ni quites `sudo` a la cuenta con la que entras por SSH.
+**5. Antes de usarlo:** sustituya `tu-servidor`, `tu-puerto` y `tu-usuario` por los de su servidor. No bloquees ni quites `sudo` a la cuenta con la que entras por SSH.
 
 ## Problemas
 
@@ -192,7 +201,7 @@ Para instalarlo en un servidor distinto (p. ej. el de un colega), el procedimien
 | `localhost:8080` no conecta | El túnel no está abierto, o el 8080 del Mac está ocupado: usa `-L 9090:127.0.0.1:8080` y abre el 9090 |
 | El navegador pide la contraseña en bucle | Contraseña mal copiada; relee `/etc/server-dashboard.env` |
 | Falla crear usuarios / borrar | El servicio no corre como root (`User=root` en el `.service`) |
-| `REMOTE HOST IDENTIFICATION HAS CHANGED` | `ssh-keygen -R "[187.141.201.50]:2026"` en el Mac, si sabes que el cambio es legítimo |
+| `REMOTE HOST IDENTIFICATION HAS CHANGED` | `ssh-keygen -R "[tu-servidor]:tu-puerto"` en el Mac, si sabes que el cambio es legítimo |
 | Discos: no aparece el RAID | Solo se detecta RAID por software (`/proc/mdstat`). RAID de controladora, ZFS o LVM-RAID se ven como discos normales |
 | Espacio: «No existe /raid1/users» | Ruta distinta en el servidor: define `DASH_USERS_ROOT` |
 | Historial vacío | Normal al principio; se llena desde que arranca el servicio |

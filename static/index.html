@@ -58,12 +58,33 @@ input:focus,textarea:focus{border-color:var(--ac);box-shadow:0 0 0 3px color-mix
 textarea{font:12px ui-monospace,Menlo,monospace;width:100%}
 input[type=checkbox]{accent-color:var(--ac)}
 #toast{position:fixed;bottom:20px;right:20px;background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:10px;display:none;box-shadow:0 8px 24px #0004;max-width:80vw}
+#dlg{max-height:90vh;overflow:auto}
+#dlg{max-width:860px;width:94%}
+.dhead{display:flex;align-items:center;gap:14px;margin-bottom:14px}
+.dhead .av{width:48px;height:48px;font-size:19px;margin:0;flex:none}
+.dhead h1{margin:0;font-size:20px;line-height:1.2}
+.dhead .x{margin-left:auto}
+.dgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:720px){.dgrid{grid-template-columns:1fr}}
+.dp{background:var(--bg);border:1px solid var(--bd);border-radius:12px;padding:12px 14px;min-width:0}
+.dp h3{margin:0 0 6px;font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--mut);font-weight:700}
+.krow{display:grid;grid-template-columns:92px 1fr;gap:8px;align-items:center;padding:6px 0;border-bottom:1px dashed var(--bd);min-width:0}
+.krow:last-child{border-bottom:0}
+.krow>div:last-child{display:flex;flex-wrap:wrap;align-items:center;gap:6px 6px;min-width:0}
+.gps{display:flex;flex-wrap:wrap;gap:6px}
+.gp{display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border:1px solid var(--bd);border-radius:99px;background:var(--card);cursor:pointer;font-size:13px}
+.gp:has(input:checked){border-color:var(--ac);background:color-mix(in srgb,var(--ac) 10%,transparent)}
+.gp:has(input:disabled){opacity:.75;cursor:default}
+input[type=date],input[type=number],input[type=email]{font:inherit;padding:6px 9px;border:1px solid var(--bd);border-radius:9px;background:var(--card);color:var(--fg);outline:0}
+#dinfo input[type=text],#dinfo input[type=email]{background:var(--card);padding:6px 10px}
+#dkeys td{padding:5px 8px 5px 0;vertical-align:middle;word-break:break-all}
 dialog{background:var(--card);color:var(--fg);border:1px solid var(--bd);border-radius:16px;max-width:680px;width:92%;padding:20px 22px;box-shadow:0 20px 60px #0005}
 dialog::backdrop{background:#0a0e1a99;backdrop-filter:blur(3px)}
 .hide{display:none}
 @media(max-width:640px){header,main{padding-left:14px;padding-right:14px}.chip.hm{display:none}}
 select{font:inherit;padding:8px 11px;border:1px solid var(--bd);border-radius:9px;background:var(--bg);color:var(--fg)}
 a{color:var(--ac);text-decoration:none;cursor:pointer}a:hover{text-decoration:underline}
+.dtitle{font-size:24px;font-weight:700;line-height:1.2;margin-bottom:4px;word-break:break-all}
 .dh{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
 .nd{margin-top:6px;padding-left:12px;border-left:2px solid var(--bd)}.nd.root{border:0;padding:0}
 .nh{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:3px 0}
@@ -87,6 +108,15 @@ tr.dis{opacity:.55}
 #cores i{display:grid;place-items:center;height:26px;border-radius:5px;font:600 10px ui-monospace,Menlo,monospace;font-style:normal;color:#fff;transition:background .3s;cursor:default}
 #coresum{margin-bottom:8px}
 .chips{display:flex;flex-wrap:wrap;gap:3px}
+th.srt{cursor:pointer;user-select:none;white-space:nowrap}th.srt:hover{color:var(--fg)}th.srt.on{color:var(--fg)}
+th.srt i{font-style:normal;margin-left:4px;font-size:9px}
+.cgrid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
+.cgrid>.card{padding:12px 14px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.dgrid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));align-items:start}
+.dgrid>.card{padding:12px 14px;min-width:0}
+.dgrid .dtitle{font-size:17px;margin-bottom:2px}
+.dgrid .dh{margin-bottom:6px}.dgrid .dh b.sz{font-size:16px}
+.gc .gh{display:flex;justify-content:space-between;align-items:center;gap:8px}.gc .gh button{padding:3px 9px;font-size:12px}
 .gtools{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
 #exdlg{max-width:1000px;width:95vw;max-height:90vh;overflow:auto}
 #exdlg .ex-h h2{font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--mut)}
@@ -127,14 +157,17 @@ header{flex-wrap:wrap}
     </form>
   </div>
   <div class="card scroll" style="margin-top:12px"><h2>Usuarios</h2>
-    <table><thead><tr><th>Usuario</th><th>UID</th><th>Estado</th><th>Home</th><th></th></tr></thead><tbody id="users"></tbody></table></div>
+    <div class="gtools"><input type="text" id="uq" placeholder="Buscar usuario, nombre o correo…">
+      <select id="uf"><option value="">Todos</option><option value="30">Sin acceso &gt; 30 días</option><option value="90">Sin acceso &gt; 90 días</option><option value="180">Sin acceso &gt; 6 meses</option><option value="365">Sin acceso &gt; 1 año</option><option value="never">Nunca han entrado</option><option value="idle">Inactivos sin procesos</option><option value="online">En línea</option><option value="procs">Con procesos activos</option></select>
+            <span class="sub" id="ucount"></span></div>
+    <table><thead id="uh"><tr><th class="srt" data-k="name">Usuario<i></i></th><th class="srt" data-k="uid">UID<i></i></th><th class="srt" data-k="state">Estado<i></i></th><th class="srt" data-k="last">Último acceso<i></i></th><th class="srt" data-k="home">Home<i></i></th><th></th></tr></thead><tbody id="users"></tbody></table></div>
 </section>
 <section id="p3" class="hide">
   <div class="card"><h2>Nuevo grupo</h2>
     <form id="gf"><input type="text" id="gn" placeholder="grupo" required pattern="[a-z_][a-z0-9_\-]{0,31}"><button class="p">Crear</button></form></div>
   <div class="card scroll" style="margin-top:12px"><h2>Grupos</h2>
     <div class="gtools"><input type="text" id="gq" placeholder="Buscar grupo o miembro…"><label class="sub"><input type="checkbox" id="gsys"> grupos del sistema</label><label class="sub"><input type="checkbox" id="gmem"> solo con miembros</label><span class="sub" id="gcount"></span></div>
-    <table><thead><tr><th>Grupo</th><th>GID</th><th>Miembros</th><th></th></tr></thead><tbody id="groups"></tbody></table>
+    <div class="cgrid" id="groups"></div>
     <div class="sub" style="margin-top:8px">Los miembros se asignan desde Usuarios → Detalle.</div></div>
 </section>
 
@@ -145,14 +178,14 @@ header{flex-wrap:wrap}
     <div class="card"><h2>Memoria %</h2><canvas class="h" id="hMem"></canvas></div>
     <div class="card"><h2>Red <span class="sub">(verde ↓ · naranja ↑)</span></h2><canvas class="h" id="hNet"></canvas></div>
     <div class="card"><h2>Disco / %</h2><canvas class="h" id="hDisk"></canvas></div>
-    <div class="card"><h2>/raid1 %</h2><canvas class="h" id="hRaid"></canvas></div>
+    <div class="card"><h2 id="hRaidT">Datos %</h2><canvas class="h" id="hRaid"></canvas></div>
   </div>
   <div class="sub" id="hInfo"></div>
 </section>
 <section id="p5" class="hide">
   <div class="grid" id="dsum"></div>
   <div id="draids"></div>
-  <div id="ddisks"></div>
+  <div class="dgrid" id="ddisks"></div>
 </section>
 
 <section id="p6" class="hide">
@@ -190,22 +223,24 @@ header{flex-wrap:wrap}
   <p class="sub" id="pdlgUser"></p>
   <input type="password" id="pp1" placeholder="nueva contraseña (mín. 8)" minlength="8" autocomplete="new-password" required style="width:100%;margin-bottom:8px">
   <input type="password" id="pp2" placeholder="repetir contraseña" minlength="8" autocomplete="new-password" required style="width:100%">
+  <div id="pwhint" class="sub" style="margin-top:8px"></div>
   <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button value="cancel" formnovalidate>Cancelar</button><button class="p" value="ok">Guardar</button></div>
 </form></dialog>
 
 <dialog id="udlg"><form method="dialog" style="display:block">
   <h1>Eliminar usuario</h1>
   <p id="udlgText"></p>
-  <label><input type="checkbox" id="uhome"> Borrar también su carpeta home (irreversible)</label>
+  <label><input type="checkbox" id="uhome"> <b>Borrar también su carpeta home</b> y todo su contenido (irreversible)</label>
   <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button value="cancel" formnovalidate>Cancelar</button><button class="d" value="go">Eliminar usuario</button></div>
 </form></dialog>
 
 <dialog id="dlg">
-  <div style="display:flex;justify-content:space-between"><h1 id="dtitle"></h1><button onclick="$('dlg').close()">Cerrar</button></div>
-  <h2 class="sub" style="margin-top:14px">GRUPOS</h2><div id="dgroups"></div>
-  <h2 class="sub" style="margin-top:14px">CLAVES SSH AUTORIZADAS</h2>
-  <table><tbody id="dkeys"></tbody></table>
-  <form id="kf" style="margin-top:8px;display:block"><textarea id="kt" rows="3" placeholder="ssh-ed25519 AAAA... comentario" required></textarea><button class="p" style="margin-top:6px">Añadir clave</button></form>
+  <div id="dhead" class="dhead"></div>
+  <div id="dinfo"></div>
+  <div class="dp" style="margin-top:12px"><h3>Grupos</h3><div id="dgroups" class="gps"></div></div>
+  <div class="dp" style="margin-top:12px"><h3>Claves SSH autorizadas</h3>
+    <table><tbody id="dkeys"></tbody></table>
+    <form id="kf" style="margin-top:8px;display:block"><textarea id="kt" rows="2" style="width:100%" placeholder="ssh-ed25519 AAAA... comentario" required></textarea><button class="p" style="margin-top:6px">Añadir clave</button></form></div>
 </dialog>
 <dialog id="qdlg"><form method="dialog" id="qf" style="display:block">
   <h1>Cuota de disco</h1>
@@ -245,14 +280,15 @@ const push=(a,v)=>{a.push(v);if(a.length>60)a.shift()};
 async function refresh(){
   try{
     const s=await api('/api/stats'+($('allp')&&$('allp').checked?'?all_procs=true':''));
-    $('host').textContent=s.hostname;if(s.sys){const y=s.sys;$('sysinfo').textContent=`${y.os} · kernel ${y.kernel} · ${y.threads} hilos · ${fmtB(y.ram)} RAM`;$('sysinfo').title=y.cpu}$('up').textContent='uptime '+fmtUp(s.uptime);$('live').classList.remove('off');$('liveT').textContent='en vivo';offline=false;
+    $('host').textContent=s.hostname;if(s.sys){const y=s.sys;$('sysinfo').textContent=`${y.os} · kernel ${y.kernel} · ${y.threads} hilos · ${fmtB(y.ram)} RAM · panel v${s.version}`;$('sysinfo').title=y.cpu}$('up').textContent='uptime '+fmtUp(s.uptime);$('live').classList.remove('off');$('liveT').textContent='en vivo';offline=false;
     $('cpu').textContent=s.cpu.toFixed(0)+'%';$('load').textContent='load '+s.load.map(l=>l.toFixed(2)).join(' · ');
     $('mem').textContent=s.mem.percent.toFixed(0)+'%';ring('memR',s.mem.percent);ring('cpuR',s.cpu);
     $('memT').textContent=`${fmtB(s.mem.used)} / ${fmtB(s.mem.total)}`;
     $('swap').textContent=s.swap.total?`swap ${fmtB(s.swap.used)} / ${fmtB(s.swap.total)}`:'sin swap';
     $('rx').textContent=fmtB(s.net.rx)+'/s';$('tx').textContent=fmtB(s.net.tx)+'/s';
     push(hist.cpu,s.cpu);push(hist.rx,s.net.rx);push(hist.tx,s.net.tx);
-    const d=s.data,al=$('alert');  // aviso de llenado de /raid1
+    const d=s.data,al=$('alert');  // aviso de llenado del montaje de datos
+    if(d)$('hRaidT').textContent=d.mount+' %';
     if(d&&d.percent>=90){
       al.className='alert '+(d.percent>=95?'crit':'warn');
       al.innerHTML=`<b>${esc(d.mount)} al ${d.percent.toFixed(0)} %</b> · libres ${fmtB(d.free)} de ${fmtB(d.total)}. `+
@@ -268,47 +304,97 @@ async function refresh(){
   }catch(e){$('live').classList.add('off');$('liveT').textContent='sin conexión';if(!offline)toast(e.message);offline=true}
 }
 
-async function loadUsers(){
-  try{
-    const us=await api('/api/users');
-    $('users').innerHTML=us.map(u=>`<tr><td><span class="av">${esc(u.name[0].toUpperCase())}</span><b>${esc(u.name)}</b></td><td>${u.uid}</td>
-      <td>${u.online?'<span class="tag ok">en línea</span> ':''}${u.sudo?'<span class="tag">sudo</span> ':''}${u.locked?'<span class="tag bad">bloqueado</span>':''}</td>
+let US=[],usort={k:'name',d:1};
+const ago=t=>{if(!t)return 'nunca';const d=Math.floor((Date.now()/1000-t)/86400);return d<1?'hoy':d===1?'ayer':d<60?`hace ${d} días`:d<730?`hace ${Math.round(d/30)} meses`:`hace ${Math.round(d/365)} años`};
+function renderUsers(){
+  const q=$('uq').value.trim().toLowerCase(),f=$('uf').value,now=Date.now()/1000;
+  let us=US.filter(u=>{
+    if(q&&!u.name.toLowerCase().includes(q)&&!(u.fullname||'').toLowerCase().includes(q)&&!(u.email||'').toLowerCase().includes(q))return false;
+    const days=u.last_login?(now-u.last_login)/86400:Infinity;
+    if(/^\d+$/.test(f))return days>+f;
+    if(f==='never')return !u.last_login;
+    if(f==='idle')return days>30&&!u.procs&&!u.online;
+    if(f==='online')return u.online;
+    if(f==='procs')return u.procs>0;
+    return true});
+  const cmp={name:(a,b)=>a.name.localeCompare(b.name),uid:(a,b)=>a.uid-b.uid,home:(a,b)=>a.home.localeCompare(b.home),
+    last:(a,b)=>(a.last_login||0)-(b.last_login||0),
+    state:(a,b)=>(+!!a.online-+!!b.online)||(a.procs||0)-(b.procs||0)||(+!!a.sudo-+!!b.sudo)||(+!!a.locked-+!!b.locked)}[usort.k];
+  us.sort((a,b)=>usort.d*(cmp(a,b)||a.name.localeCompare(b.name)));
+  document.querySelectorAll('#uh th.srt').forEach(th=>{const on=th.dataset.k===usort.k;th.classList.toggle('on',on);th.querySelector('i').textContent=on?(usort.d>0?'▲':'▼'):''});
+  $('ucount').textContent=`${us.length} de ${US.length}`;
+  $('users').innerHTML=us.map(u=>`<tr><td><a data-detail="${esc(u.name)}" title="Ver detalle" style="cursor:pointer;color:inherit"><span class="av">${esc(u.name[0].toUpperCase())}</span><span style="display:inline-block;vertical-align:middle"><b>${esc(u.name)}</b>${u.fullname?`<div class="sub" style="line-height:1.1">${esc(u.fullname)}</div>`:''}</span></a></td><td>${u.uid}</td>
+      <td>${u.online?'<span class="tag ok">en línea</span> ':''}${u.sudo?'<span class="tag">sudo</span> ':''}${u.locked?'<span class="tag bad">bloqueado</span> ':''}${u.procs?`<span class="tag" title="Procesos en ejecución">${u.procs} proc.</span>`:''}</td>
+      <td title="${u.last_login?esc(new Date(u.last_login*1000).toLocaleString()+(u.last_host?' · '+u.last_host:'')):'Sin registro de inicio de sesión'}">${u.last_login?ago(u.last_login):'<span class="sub">nunca</span>'}${u.last_login&&u.procs&&(now-u.last_login)>30*86400?' <span class="tag" title="No inicia sesión pero tiene procesos corriendo">activo sin login</span>':''}</td>
       <td class="sub"><a data-home="${esc(u.home)}" title="Ver contenido del home">${esc(u.home)}</a></td>
       <td style="white-space:nowrap">
-        <button data-a="pw" data-n="${esc(u.name)}">Contraseña</button>
-        <button data-a="sudo" data-n="${esc(u.name)}" data-v="${u.sudo?'off':'on'}">${u.sudo?'Quitar sudo':'Dar sudo'}</button>
-        <button data-a="lock" data-n="${esc(u.name)}" data-v="${u.locked?'unlock':'lock'}">${u.locked?'Desbloquear':'Bloquear'}</button>
         <button data-a="detail" data-n="${esc(u.name)}">Detalle</button>
-        <button class="d" data-a="del" data-n="${esc(u.name)}">Eliminar</button></td></tr>`).join('')||'<tr><td colspan=5 class="sub">Sin usuarios</td></tr>';
-  }catch(e){toast(e.message)}
+        <button class="d" data-a="del" data-n="${esc(u.name)}">Eliminar</button></td></tr>`).join('')||'<tr><td colspan=6 class="sub">Sin usuarios</td></tr>';
 }
+async function loadUsers(){
+  try{US=await api('/api/users');renderUsers()}catch(e){toast(e.message)}
+}
+['uq','uf'].forEach(id=>$(id).addEventListener('input',renderUsers));
+$('uh').addEventListener('click',ev=>{const th=ev.target.closest('th.srt');if(!th)return;const k=th.dataset.k;
+  usort=usort.k===k?{k,d:-usort.d}:{k,d:(k==='last'||k==='state')?-1:1};renderUsers()});
 
 $('users').addEventListener('click',async ev=>{
   const h=ev.target.closest('[data-home]');if(h){$('exdlg').showModal();ls(h.dataset.home);return}
+  const dt=ev.target.closest('[data-detail]');if(dt)return openUser(dt.dataset.detail);
   const b=ev.target.closest('button');if(!b)return;
   const {a,n,v}=b.dataset;const U='/api/users/'+encodeURIComponent(n);
   try{
     if(a==='detail')return openUser(n);
     if(a==='pw'){const p=await askPassword(n);if(!p)return;await api(U+'/password','POST',{password:p});toast('Contraseña actualizada')}
-    else if(a==='sudo')await api(`${U}/sudo/${v}`,'POST');
     else if(a==='lock')await api(`${U}/${v}`,'POST');
-    else if(a==='del'){const o=await askDeleteUser(n);if(!o)return;await api(U+'?remove_home='+o.home,'DELETE');toast('Usuario eliminado')}
+    else if(a==='del'){const o=await askDeleteUser(n);if(!o)return;const r=await api(U+'?remove_home='+o.home,'DELETE');toast(r.home_removed?`Usuario eliminado y ${r.home} borrado`:o.home?`Usuario eliminado, pero el home NO se borró: ${r.note||r.home}`:`Usuario eliminado (su carpeta ${r.home} se conserva)`)}
     loadUsers();
   }catch(e){toast(e.message)}
 });
 
 /* diálogos: contraseña (sin prompt() que la muestra en claro) y borrado de usuario (una sola confirmación) */
-function askPassword(name){return new Promise(res=>{
-  const d=$('pdlg');$('pdlgUser').textContent='Usuario: '+name;$('pp1').value=$('pp2').value='';d.returnValue='';
-  d.onclose=()=>{const ok=d.returnValue==='ok',p=$('pp1').value;$('pp1').value=$('pp2').value='';res(ok?p:null)};
-  d.showModal();$('pp1').focus();
-})}
-$('pf').addEventListener('submit',ev=>{  // no cerrar si las contraseñas no coinciden
+let PWPOL=null;
+async function loadPolicy(){if(!PWPOL){try{PWPOL=await api('/api/password-policy')}catch(e){PWPOL={rules:{minlen:8},sources:[]}}}return PWPOL}
+function pwIssues(pw,user,R,words=[]){
+  const out=[],c=re=>(pw.match(re)||[]).length;
+  if(pw.length<R.minlen)out.push(`mínimo ${R.minlen} caracteres (tiene ${pw.length})`);
+  [['dígitos',R.dcredit,c(/\d/g)],['mayúsculas',R.ucredit,c(/[A-Z]/g)],['minúsculas',R.lcredit,c(/[a-z]/g)],['símbolos',R.ocredit,c(/[^A-Za-z0-9]/g)]]
+    .forEach(([n,cr,k])=>{if(cr<0&&k<-cr)out.push(`al menos ${-cr} ${n}`)});
+  const cls=[/\d/,/[A-Z]/,/[a-z]/,/[^A-Za-z0-9]/].filter(r=>r.test(pw)).length;
+  if(R.minclass>0&&cls<R.minclass)out.push(`al menos ${R.minclass} tipos de caracteres (minúsculas, mayúsculas, dígitos, símbolos); tiene ${cls}`);
+  if(R.maxrepeat>0&&new RegExp(`(.)\\1{${R.maxrepeat},}`).test(pw))out.push(`no más de ${R.maxrepeat} caracteres iguales seguidos`);
+  if(R.usercheck&&user&&user.length>=3&&pw.toLowerCase().includes(user.toLowerCase()))out.push('no debe contener el nombre de usuario');
+  if(R.gecoscheck){const lw=pw.toLowerCase(),w=words.find(x=>lw.includes(x));if(w)out.push(`no debe contener palabras de sus datos personales («${w}»)`)}
+  return out;
+}
+function polText(P){const R=P.rules,t=[`mín. ${R.minlen} caracteres`];
+  [['dígito',R.dcredit],['mayúscula',R.ucredit],['minúscula',R.lcredit],['símbolo',R.ocredit]].forEach(([n,c])=>{if(c<0)t.push(`≥${-c} ${n}`)});
+  if(R.minclass>0)t.push(`${R.minclass} tipos de caracteres`);if(R.maxrepeat>0)t.push(`máx. ${R.maxrepeat} repetidos`);if(R.usercheck)t.push('sin el nombre de usuario');if(R.gecoscheck)t.push('sin palabras de su nombre');
+  return t.join(' · ')}
+let pwUser='',pwWords=[];
+const gecosWords=n=>{const u=(typeof US!=='undefined'&&US.find(x=>x.name===n))||{};return (u.fullname||'').toLowerCase().split(/[^a-z0-9áéíóúñü]+/).filter(x=>x.length>3)};
+function pwHint(){
+  const P=PWPOL||{rules:{minlen:8},sources:[]},v=$('pp1').value,is=v?pwIssues(v,pwUser,P.rules,pwWords):[];
+  $('pwhint').innerHTML=`<div>Política del servidor: ${esc(polText(P))}${P.sources.length?'':' <i>(por defecto: no se encontró pwquality)</i>'}${P.rules.enforce_for_root?' <b>· obligatoria, también para root</b>':''}</div>`+
+    (is.length?`<div style="color:${P.rules.enforce_for_root?'var(--bad)':'var(--warn)'};margin-top:4px">${P.rules.enforce_for_root?'✖':'⚠'} No cumple: ${is.map(esc).join('; ')}</div>`:v?'<div style="color:var(--ok);margin-top:4px">✓ Cumple la política</div>':'');
+}
+$('pp1').addEventListener('input',pwHint);
+async function askPassword(name){
+  await loadPolicy();pwUser=name;pwWords=gecosWords(name);
+  return new Promise(res=>{
+    const d=$('pdlg');$('pdlgUser').textContent='Usuario: '+name;$('pp1').value=$('pp2').value='';d.returnValue='';pwHint();
+    d.onclose=()=>{const ok=d.returnValue==='ok',p=$('pp1').value;$('pp1').value=$('pp2').value='';res(ok?p:null)};
+    d.showModal();$('pp1').focus();
+  })}
+$('pf').addEventListener('submit',ev=>{  // no cerrar si las contraseñas no coinciden; avisar si incumple la política
   if(ev.submitter&&ev.submitter.value==='cancel')return;
-  if($('pp1').value!==$('pp2').value){ev.preventDefault();toast('Las contraseñas no coinciden')}
+  if($('pp1').value!==$('pp2').value){ev.preventDefault();toast('Las contraseñas no coinciden');return}
+  const R=(PWPOL||{rules:{minlen:8}}).rules,is=pwIssues($('pp1').value,pwUser,R,pwWords);
+  if(is.length&&R.enforce_for_root){ev.preventDefault();toast('El servidor rechaza esta contraseña: '+is[0]);return}
+  if(is.length&&!confirm('La contraseña no cumple la política del servidor:\n- '+is.join('\n- ')+'\n\n¿Guardarla de todas formas?'))ev.preventDefault();
 });
 function askDeleteUser(name){return new Promise(res=>{
-  const d=$('udlg');$('udlgText').innerHTML=`¿Eliminar al usuario <b>${esc(name)}</b>? Se borra su cuenta y se quita de sus grupos.`;
+  const d=$('udlg');$('udlgText').innerHTML=`¿Eliminar al usuario <b>${esc(name)}</b>? Se borra su cuenta y se quita de sus grupos.<br><span class="sub">Home: ${esc((US.find(u=>u.name===name)||{}).home||'')}</span>`;
   $('uhome').checked=false;d.returnValue='';
   d.onclose=()=>res(d.returnValue==='go'?{home:$('uhome').checked}:null);
   d.showModal();
@@ -316,6 +402,10 @@ function askDeleteUser(name){return new Promise(res=>{
 
 $('nf').addEventListener('submit',async ev=>{
   ev.preventDefault();
+  await loadPolicy();
+  const is=pwIssues($('np').value,$('nn').value,PWPOL.rules);
+  if(is.length&&PWPOL.rules.enforce_for_root){toast('El servidor rechaza esta contraseña: '+is[0]);return}
+  if(is.length&&!confirm('La contraseña no cumple la política del servidor:\n- '+is.join('\n- ')+'\n\n¿Crear el usuario de todas formas?'))return;
   try{await api('/api/users','POST',{name:$('nn').value,password:$('np').value,sudo:$('ns').checked});
     toast('Usuario creado');ev.target.reset();loadUsers()}catch(e){toast(e.message)}
 });
@@ -331,8 +421,8 @@ function renderGroups(){
   const q=$('gq').value.trim().toLowerCase(),sys=$('gsys').checked,mem=$('gmem').checked;
   const f=GS.filter(g=>(sys||!g.system)&&(!mem||g.members.length||!g.system&&g.primary.length)&&(!q||g.name.toLowerCase().includes(q)||g.members.some(m=>m.toLowerCase().includes(q))));
   $('gcount').textContent=`${f.length} de ${GS.length}`;
-  $('groups').innerHTML=f.map(g=>`<tr><td><b>${esc(g.name)}</b></td><td>${g.gid}</td><td><div class="chips">${g.members.map(m=>`<span class="tag">${esc(m)}</span>`).join('')||'<span class="sub">—</span>'}</div></td>
-      <td>${g.system||g.primary.length?'':`<button class="d" data-n="${esc(g.name)}">Eliminar</button>`}</td></tr>`).join('')||'<tr><td colspan="4" class="sub">Ningún grupo coincide</td></tr>';
+  $('groups').innerHTML=f.map(g=>`<div class="card gc"><div class="gh"><div><b>${esc(g.name)}</b> <span class="sub">GID ${g.gid}</span></div>${g.system||g.primary.length?'':`<button class="d" data-n="${esc(g.name)}">Eliminar</button>`}</div>
+      <div class="chips">${g.members.map(m=>`<span class="tag">${esc(m)}</span>`).join('')||'<span class="sub">sin miembros</span>'}</div></div>`).join('')||'<div class="sub">Ningún grupo coincide</div>';
 }
 ['gq','gsys','gmem'].forEach(id=>$(id).addEventListener('input',renderGroups));
 $('gf').addEventListener('submit',async ev=>{ev.preventDefault();
@@ -344,13 +434,83 @@ $('groups').addEventListener('click',async ev=>{const b=ev.target.closest('butto
 let cur='';
 const KU=()=>'/api/users/'+encodeURIComponent(cur)+'/keys';
 async function renderDetail(){
-  const [gs,ks]=await Promise.all([api('/api/groups'),api(KU())]);
+  const en=encodeURIComponent(cur);
+  const [gs,ks,us,qr,inf]=await Promise.all([api('/api/groups'),api(KU()),api('/api/users'),api('/api/quotas'),api(`/api/users/${en}/info`)]);
+  const u=us.find(x=>x.name===cur)||{},sh=u.shell||'',q=qr.users[cur];
+  const hs=(HM.users||[]).find(x=>x.name===cur),fsT=HM.fs&&HM.fs.total;
+  const shells=[...new Set(['/bin/bash','/bin/sh','/usr/sbin/nologin','/bin/false',sh].filter(Boolean))];
+  const none='<span class="sub">–</span>';
+  const ll=u.last_login?`${ago(u.last_login)}${u.last_host?' <span class="sub">· '+esc(u.last_host)+'</span>':''}`:'<span class="sub">nunca</span>';
+  const row=(k,v)=>`<div class="krow"><span class="sub">${k}</span><div>${v}</div></div>`;
+  const P=(t,b)=>`<div class="dp"><h3>${t}</h3>${b}</div>`;
+  const size=hs&&hs.size!=null?`<b>${fmtB(hs.size)}</b>${fsT?` <span class="sub">${(hs.size/fsT*100).toFixed(1)}% del disco</span>`:''}`:'<span class="sub">sin medir (ve a Espacio)</span>';
+  $('dhead').innerHTML=`<span class="av">${esc(cur[0].toUpperCase())}</span><div><h1>${esc(cur)}</h1><div class="sub">${esc(inf.fullname||'Sin nombre completo')}</div></div>
+    <div>${u.online?'<span class="tag ok">en línea</span>':''}${u.sudo?'<span class="tag">sudo</span>':''}${u.locked?'<span class="tag bad">bloqueado</span>':''}</div>
+    <button class="x" onclick="$('dlg').close()">Cerrar</button>`;
+  let quota;
+  if(!qr.enabled)quota=row('Cuota','<span class="sub">no activas en el disco</span>');
+  else{
+    const used=q?q.used:0,hard=q?q.hard:qr.hard_gb*GIBB,p=hard?Math.min(100,used/hard*100):0;
+    quota=`<div class="krow"><span class="sub">Cuota</span><div style="display:block;width:100%"><div class="sub">${q?`<b style="color:var(--fg)">${fmtB(used)}</b> de ${fmtB(hard)}`:'sin cuota asignada'}</div><div class="bar" style="margin:4px 0 0"><i style="width:${p}%;background:${col(p)}"></i></div></div></div>`+
+      row('Límites',`<label class="sub">blando <input type="number" step="0.1" min="0" id="dqs" value="${((q?q.soft:qr.soft_gb*GIBB)/GIBB).toFixed(1)}" style="width:62px"></label><label class="sub">duro <input type="number" step="0.1" min="0" id="dqh" value="${((q?q.hard:qr.hard_gb*GIBB)/GIBB).toFixed(1)}" style="width:62px"></label><span class="sub">GB</span><button data-a="quota">Guardar</button>`);
+  }
+  $('dinfo').innerHTML='<div class="dgrid">'+
+    P('Datos personales',
+      row('Nombre',`<input type="text" id="dfull" value="${esc(inf.fullname)}" placeholder="Nombre completo" style="width:100%">`)+
+      row('Oficina',`<input type="text" id="droom" value="${esc(inf.room)}" style="width:100%">`)+
+      row('Tel. trabajo',`<input type="text" id="dwph" value="${esc(inf.work_phone)}" style="width:100%">`)+
+      row('Tel. casa',`<input type="text" id="dhph" value="${esc(inf.home_phone)}" style="width:100%">`)+
+      row('Otros',`<input type="text" id="doth" value="${esc(inf.other)}" placeholder="correo, laboratorio…" style="width:100%">`)+
+      row('Correo',`<input type="email" id="dmail" value="${esc(inf.email||"")}" placeholder="usuario@dominio" style="width:100%"><button data-a="mailtest" ${inf.email&&inf.mail_configured?'':'disabled'} title="${inf.mail_configured?'Envía un correo de prueba al guardado':'SMTP sin configurar en el servidor'}">Enviar prueba</button>`)+
+      row('',`<button data-a="gecos">Guardar datos personales</button>`))+
+    P('Acceso',
+      row('Estado',`${u.locked?'<span class="tag bad">bloqueado</span>':'<span class="tag ok">activo</span>'}<button data-a="${u.locked?'unlock':'lock'}">${u.locked?'Desbloquear':'Bloquear'}</button>`)+
+      row('UID / GID',`${u.uid??'–'} / ${inf.gid} <span class="sub">${esc(inf.primary_group)}</span>`)+
+      row('Creada',inf.created?esc(new Date(inf.created*1000).toLocaleDateString()):'<span class="sub">desconocida</span>')+
+      row('Shell',`<select data-a="shell">${shells.map(s=>`<option value="${esc(s)}" ${s===sh?'selected':''}>${esc(s)}</option>`).join('')}</select>`)+
+      row('Último acceso',ll)+
+      row('Procesos',u.procs?`${u.procs} en ejecución`:'<span class="sub">ninguno</span>')+
+      row('Sudo',`<label><input type="checkbox" data-a="sudo" ${u.sudo?'checked':''}> administrador</label>`))+
+    P('Seguridad',
+      row('Fortaleza',(()=>{const w=inf.pw||{};
+        const tag={ok:'<span class="tag ok">Segura</span>',bad:'<span class="tag bad">Insegura</span>',none:'<span class="tag">Sin contraseña</span>'}[w.state]||'<span class="tag">Sin verificar</span>';
+        return `${tag}<div class="sub" style="flex-basis:100%;line-height:1.3">${(w.reasons||[]).map(esc).join('<br>')}</div>`})())+
+      row('Contraseña',`${esc(inf.password_last_change||'–')}<button data-a="pw">Cambiar</button>`)+
+      row('Expira',inf.password_expires&&inf.password_expires!=='never'?esc(inf.password_expires):'<span class="sub">nunca</span>')+
+      row('Cuenta expira',`<input type="date" id="dexp" value="${inf.account_expires_iso||''}" ${u.locked?'disabled':''}><button data-a="expire" ${u.locked?'disabled':''}>Guardar</button>`+(u.locked?'<span class="sub">desbloquea para cambiarla</span>':'<span class="sub" title="Fecha vacía = nunca caduca">(vacío = nunca)</span>')))+
+    P('Almacenamiento',
+      row('Home',`<a data-home="${esc(u.home||'')}" title="Ver contenido del home">${esc(u.home||'–')}</a>`)+
+      row('Tamaño',size)+quota)+
+  '</div>';
   $('dgroups').innerHTML=gs.map(g=>{const pr=g.primary.includes(cur);
-    return `<label style="display:inline-block;margin-right:14px"><input type="checkbox" data-g="${esc(g.name)}" ${g.members.includes(cur)?'checked':''} ${pr?'disabled':''}> ${esc(g.name)}${pr?' <span class="sub">(primario)</span>':''}</label>`}).join('');
-  $('dkeys').innerHTML=ks.map(k=>`<tr><td>${esc(k.type)}</td><td class="sub">${esc(k.fp)}</td><td>${esc(k.comment)}</td>
+    return `<label class="gp"><input type="checkbox" data-g="${esc(g.name)}" ${g.members.includes(cur)?'checked':''} ${pr?'disabled':''}> ${esc(g.name)}${pr?' <span class="sub">(primario)</span>':''}</label>`}).join('');
+  $('dkeys').innerHTML=ks.map(k=>`<tr><td><span class="tag">${esc(k.type)}</span></td><td class="sub">${esc(k.fp)}</td><td>${esc(k.comment)}</td>
     <td><button class="d" data-fp="${esc(k.fp)}">Quitar</button></td></tr>`).join('')||'<tr><td class="sub">Sin claves</td></tr>';
 }
-async function openUser(n){cur=n;$('dtitle').textContent=n;try{await renderDetail();$('dlg').showModal()}catch(e){toast(e.message)}}
+$('dinfo').addEventListener('click',async ev=>{
+  const hm=ev.target.closest('[data-home]');if(hm){$('exdlg').showModal();ls(hm.dataset.home);return}
+  const b=ev.target.closest('button[data-a]');if(!b)return;
+  const a=b.dataset.a,U='/api/users/'+encodeURIComponent(cur);
+  try{
+    if(a==='pw'){const p=await askPassword(cur);if(!p)return;await api(U+'/password','POST',{password:p});toast('Contraseña actualizada');return}
+    if(a==='lock'||a==='unlock'){await api(`${U}/${a}`,'POST');toast(a==='lock'?'Cuenta bloqueada':'Cuenta desbloqueada')}
+    if(a==='expire'){await api(U+'/expire','POST',{date:$('dexp').value||null});toast('Fecha de expiración guardada')}
+    if(a==='mailtest'){const r=await api(U+'/email/test','POST');toast('Prueba enviada a '+r.to);return}
+    if(a==='gecos'){await api(U+'/email','POST',{email:$('dmail').value});await api(U+'/gecos','POST',{fullname:$('dfull').value,room:$('droom').value,work_phone:$('dwph').value,home_phone:$('dhph').value,other:$('doth').value});toast('Datos personales guardados')}
+    if(a==='quota'){await api(U+'/quota','POST',{soft_gb:+$('dqs').value,hard_gb:+$('dqh').value});toast('Cuota guardada')}
+    renderDetail();
+  }catch(e){toast(e.message);renderDetail()}
+});
+$('dinfo').addEventListener('change',async ev=>{
+  const t=ev.target,a=t.dataset.a,U='/api/users/'+encodeURIComponent(cur);
+  if(!a)return;
+  try{
+    if(a==='shell'){await api(U+'/shell','POST',{shell:t.value});toast('Shell cambiada')}
+    else if(a==='sudo'){await api(`${U}/sudo/${t.checked?'on':'off'}`,'POST');toast(t.checked?'Sudo concedido':'Sudo quitado')}
+    renderDetail();
+  }catch(e){toast(e.message);renderDetail()}
+});
+async function openUser(n){cur=n;try{await renderDetail();$('dlg').showModal()}catch(e){toast(e.message)}}
 $('dlg').addEventListener('close',loadUsers);
 $('dgroups').addEventListener('change',async ev=>{const c=ev.target;
   try{await api(`/api/groups/${encodeURIComponent(c.dataset.g)}/members/${encodeURIComponent(cur)}`,c.checked?'POST':'DELETE')}
@@ -394,6 +554,7 @@ setInterval(()=>{if(!$('p4').classList.contains('hide'))loadHist()},30000);
 const pct=(u,t)=>t?Math.round(u/t*100):0;
 const hasRaid=n=>n.type.startsWith('raid')||n.children.some(hasRaid);
 const mountRow=m=>`<div class="mt"><div class="sub"><b>${esc(m.path)}</b> · ${fmtB(m.used)} usado · <b style="color:var(--fg)">${fmtB(m.free)} libres</b> de ${fmtB(m.total)} (${m.percent.toFixed(0)}%)</div><div class="bar"><i style="width:${m.percent}%;background:${col(m.percent)}"></i></div></div>`;
+const mpaths=n=>[...(n.mounts||[]).map(m=>m.path),...(n.children||[]).flatMap(mpaths)];
 function nodeHtml(n){
   const r=n.type.startsWith('raid');
   return `<div class="nd"><div class="nh"><b>${esc(n.name)}</b><span class="tag ${r?'ok':''}">${r?'RAID · ':''}${esc(n.type)}</span>${n.fstype?`<span class="tag">${esc(n.fstype)}</span>`:''}${n.swap?'<span class="tag">swap</span>':''}<span class="sub">${fmtB(n.size)}</span></div>${n.mounts.map(mountRow).join('')}${n.children.map(nodeHtml).join('')}</div>`;
@@ -411,9 +572,9 @@ async function loadDisks(){
         ${[...a.status].map(c=>`<span class="tag ${c==='U'?'ok':'bad'}">${c==='U'?'disco OK':'disco caído'}</span>`).join('')}
         <span class="sub">${a.members.map(m=>esc(m.name)+(m.failed?' (fallo)':m.spare?' (spare)':'')).join(' · ')}</span>
         ${a.progress!=null?`<span class="sub">${esc(a.action)} ${a.progress}%</span>`:''}</div>`).join('')+'</div>':'';
-    $('ddisks').innerHTML=r.disks.map(d=>`<div class="card" style="margin-bottom:14px"><div class="dh">
-      <div><b style="font-size:15px">/dev/${esc(d.name)}</b> <span class="sub">${esc(d.model||'')}</span></div>
-      <div><span class="tag">${d.ssd?'SSD':'HDD'}</span>${d.tran?`<span class="tag">${esc(d.tran)}</span>`:''}${d.children.some(hasRaid)?'<span class="tag ok">RAID</span>':''}<b style="font-size:20px;margin-left:6px">${fmtB(d.size)}</b></div></div>
+    $('ddisks').innerHTML=r.disks.map(d=>`<div class="card"><div class="dtitle">${(()=>{const p=[...new Set(mpaths(d))];return p.length?p.map(esc).join(' <span class="sub">·</span> '):'<span class="sub">sin montar</span>'})()}</div><div class="dh">
+      <div><b style="font-size:13px;color:var(--mut)">/dev/${esc(d.name)}</b> <span class="sub">${esc(d.model||'')}</span></div>
+      <div><span class="tag">${d.ssd?'SSD':'HDD'}</span>${d.tran?`<span class="tag">${esc(d.tran)}</span>`:''}${d.children.some(hasRaid)?'<span class="tag ok">RAID</span>':''}<b class="sz" style="margin-left:6px">${fmtB(d.size)}</b></div></div>
       ${d.mounts.map(mountRow).join('')}${d.children.map(nodeHtml).join('')}</div>`).join('');
   }catch(e){toast(e.message)}
 }
