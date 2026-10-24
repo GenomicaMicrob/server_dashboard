@@ -12,12 +12,14 @@ Qué hace el dashboard y cómo se usa: [README.md](../README.md).
 | Historial y tamaños de homes | SQLite en `/var/lib/server-dashboard/history.db` (`StateDirectory=` del servicio) |
 | Escucha | `127.0.0.1:8080`, solo loopback. Se accede por túnel SSH; no hay que abrir ningún puerto en el firewall |
 
-Servidor: `tu-servidor`, SSH en el puerto `tu-puerto`, usuario `tu-usuario` (con `sudo`). Ubuntu 24.04, Python 3.12.
+En esta guía, sustituye `tu-servidor`, `tu-puerto` y `tu-usuario` por los de tu servidor (el usuario debe tener `sudo`).
 
-## 1. Subir el proyecto (desde el Mac)
+**Requisitos:** Ubuntu/Debian con systemd, Python 3.10+ (`python3-venv`) y acceso `sudo`. Probado en Ubuntu 24.04 con Python 3.12.
+
+## 1. Subir el proyecto (desde tu equipo)
 
 ```bash
-cd ~/Documents/Bioinformatica/biobacter/Biobacter_Dashboard
+cd Biobacter_Dashboard          # la carpeta del proyecto
 rsync -av -e "ssh -p tu-puerto" --exclude venv --exclude '*.db' --exclude '.*' --exclude __pycache__ ./ tu-usuario@tu-servidor:~/server-dashboard/
 ```
 
@@ -38,8 +40,9 @@ cd /opt/server-dashboard
 sudo python3 -m venv venv
 sudo venv/bin/pip install -r requirements.txt
 
-# usuario "admin" + contraseña aleatoria para entrar al PANEL (no es la de tu-usuario)
-printf 'DASH_USER=admin\nDASH_PASS=%s\n' "$(openssl rand -base64 18)" | sudo tee /etc/server-dashboard.env >/dev/null
+# usuario "admin" + contraseña aleatoria para entrar al PANEL (no es la de tu-usuario);
+# DASH_USERS_ROOT = carpeta cuyos subdirectorios son los homes (ajústala si no es /home)
+printf 'DASH_USER=admin\nDASH_PASS=%s\nDASH_USERS_ROOT=/home\n' "$(openssl rand -base64 18)" | sudo tee /etc/server-dashboard.env >/dev/null
 sudo chmod 600 /etc/server-dashboard.env
 
 sudo cp ~/server-dashboard/deploy/biobacter-dashboard.service /etc/systemd/system/
@@ -71,10 +74,10 @@ ssh -p tu-puerto -L 8080:127.0.0.1:8080 tu-usuario@tu-servidor
 
 Con la sesión abierta, entra a <http://localhost:8080> con `admin` y la contraseña del paso 2. El túnel solo hace falta mientras miras el panel; el servicio y el historial siguen corriendo sin él.
 
-Atajo en `~/.ssh/config` del Mac (`ssh mzt` y listo):
+Atajo en `~/.ssh/config` de tu equipo (`ssh mi-servidor` y listo):
 
 ```
-Host mzt
+Host mi-servidor
     HostName tu-servidor
     Port tu-puerto
     User tu-usuario
@@ -85,8 +88,8 @@ Host mzt
 
 ## 5. Primer uso (checklist)
 
-1. Pestaña **Discos**: confirma que ves tus 6 discos y el array RAID de `/raid1` con estado sano (`[UU]`).
-2. Pestaña **Espacio**: debe listar las carpetas de `/raid1/users/`. La primera vez mide sola; si dice que la ruta no existe, ajusta `DASH_USERS_ROOT`.
+1. Pestaña **Discos**: confirma que ves tus discos y, si usas RAID por software, el array con estado sano (`[UU]`).
+2. Pestaña **Espacio**: debe listar las carpetas de `DASH_USERS_ROOT`. La primera vez mide sola; si dice que la ruta no existe, ajusta esa variable.
 3. Antes de borrar nada real, prueba el explorador con una carpeta de prueba.
 4. Pestaña **Historial**: estará casi vacía al principio; se llena sola cada 10 s.
 
@@ -98,7 +101,7 @@ Se define en `/etc/server-dashboard.env`; tras editarlo, `sudo systemctl restart
 |---|---|---|
 | `DASH_USER` | – (obligatoria) | Usuario del panel |
 | `DASH_PASS` | – (obligatoria) | Contraseña del panel |
-| `DASH_USERS_ROOT` | `/raid1/users` | Carpeta cuyos subdirectorios son los homes a medir |
+| `DASH_USERS_ROOT` | `/raid1/users` en el código; el instalador escribe `/home` | Carpeta cuyos subdirectorios son los homes a medir. Defínela siempre |
 | `DASH_DB` | `/var/lib/server-dashboard/history.db` (lo fija el `.service`) | Base de datos del historial |
 | `DASH_HOST` | `127.0.0.1` | Interfaz de escucha |
 | `DASH_PORT` | `8080` | Puerto |
@@ -112,23 +115,24 @@ Se define en `/etc/server-dashboard.env`; tras editarlo, `sudo systemctl restart
 
 ## Cuotas de disco
 
-Los límites por usuario necesitan cuotas activas en el sistema de archivos de `/raid1` (ext4). Se configuran una sola vez, con el volumen desmontado (guía completa con comprobaciones y reversión: [docs/Cuotas.md](Cuotas.md)):
+Los límites por usuario necesitan cuotas activas en el sistema de archivos donde están los homes (ext4; llamémoslo `/datos`, el montaje que contiene `DASH_USERS_ROOT`). Se configuran una sola vez, con el volumen desmontado (guía completa con comprobaciones y reversión: [Cuotas.md](Cuotas.md)):
 
 ```bash
-DEV=$(findmnt -no SOURCE /raid1)
-sudo lsof +D /raid1 | head          # no debe salir nada
-sudo umount /raid1
+MNT=/datos                          # tu punto de montaje
+DEV=$(findmnt -no SOURCE $MNT)
+sudo lsof +D $MNT | head            # no debe salir nada
+sudo umount $MNT
 sudo e2fsck -f $DEV
 sudo tune2fs -O quota $DEV
 sudo e2fsck -f $DEV
 ```
 
-Añade `usrquota` a las opciones de `/raid1` en `/etc/fstab` (p. ej. `defaults,usrquota`) y vuelve a montar:
+Añade `usrquota` a las opciones de ese montaje en `/etc/fstab` (p. ej. `defaults,usrquota`) y vuelve a montar:
 
 ```bash
-sudo mount /raid1
-sudo quotaon -v /raid1
-sudo repquota -s /raid1             # debe listar a los usuarios
+sudo mount $MNT
+sudo quotaon -v $MNT
+sudo repquota -s $MNT             # debe listar a los usuarios
 ```
 
 Después, en la pestaña **Espacio**:
@@ -146,7 +150,7 @@ sudo journalctl -u biobacter-dashboard -f                    # logs en vivo
 sudo journalctl -u biobacter-dashboard | grep fs.delete      # qué se borró desde el panel
 ```
 
-**Actualizar:** lo más simple es `deploy/deploy.sh` desde el Mac (sube, copia y reinicia; `--pip` reinstala dependencias). A mano, repite el `rsync` del paso 1 y, en el servidor:
+**Actualizar:** lo más simple es `deploy/deploy.sh` desde tu equipo (sube, copia y reinicia; `--pip` reinstala dependencias). A mano, repite el `rsync` del paso 1 y, en el servidor:
 
 ```bash
 sudo cp -r ~/server-dashboard/{app.py,static,requirements.txt} /opt/server-dashboard/
@@ -164,33 +168,24 @@ sudo rm -rf /opt/server-dashboard /etc/systemd/system/biobacter-dashboard.servic
 sudo systemctl daemon-reload
 ```
 
-## Adaptarlo a otro servidor
+## Compatibilidad y opciones
 
-Para instalarlo en un servidor distinto (p. ej. el de un colega), el procedimiento es el mismo de los pasos 1 a 4; esto es lo que hay que cambiar:
-
-**Requisitos:** Ubuntu/Debian con systemd, Python 3.10+ (`python3-venv`) y acceso `sudo`. El servicio corre como root.
-
-**1. Datos propios (nada de esto viene en el proyecto, pero revísalo):**
-
-| Qué | Dónde cambiarlo |
-|---|---|
-| Host, puerto SSH y usuario | `deploy/deploy.env` (`DEPLOY_HOST`, `DEPLOY_PORT`; ver `deploy/deploy.env.example`) y los comandos `ssh`/`rsync` de este archivo |
-| Usuario y contraseña del panel | `/etc/server-dashboard.env`. Genera una nueva (paso 2); **no copies** la del servidor original |
-| Carpeta de los homes | `DASH_USERS_ROOT` en el env (por defecto `/raid1/users`). Si en su servidor los homes están en `/home`, pon `DASH_USERS_ROOT=/home` |
-| Límites de cuota por defecto | `DASH_QUOTA_SOFT_GB` y `DASH_QUOTA_HARD_GB` |
-
-**2. Qué se adapta solo:**
-- El disco «de datos» (barra de uso, aviso de llenado y gráfica) es el montaje que contiene `DASH_USERS_ROOT`; se detecta automáticamente. Si los homes están en `/`, usará `/`.
-- Nombre del server, versión de Ubuntu, kernel, CPU y RAM salen del propio sistema.
+**Qué se adapta solo:**
+- El disco «de datos» (barra de uso, aviso de llenado y gráfica del historial) es el montaje que contiene `DASH_USERS_ROOT`. Si los homes están en `/`, usa `/`.
+- Nombre del servidor, versión de Ubuntu, kernel, CPU y RAM salen del propio sistema.
 - Discos, RAID por software (`/proc/mdstat`), usuarios (UID 1000-65533) y grupos se leen en vivo.
 
-**3. Qué es opcional:**
-- **Cuotas:** solo si quiere límites por usuario. Requiere ext4 y seguir la sección «Cuotas de disco». Si no, el panel lo avisa y no aplica límites.
-- **RAID:** si no tiene RAID por software, la sección de RAID simplemente aparece vacía.
+**Qué es opcional:**
+- **Cuotas:** solo si quieres límites por usuario. Requiere ext4 y la sección «Cuotas de disco». Si no, el panel lo indica y no aplica límites.
+- **RAID:** sin RAID por software, la tarjeta de arrays aparece vacía.
+- **Correo (SMTP):** sin `DASH_SMTP_HOST`, el botón «Enviar prueba» queda desactivado.
 
-**4. Nombres:** la unidad se llama `biobacter-dashboard` (renómbrala junto con los comandos `systemctl`/`journalctl` si quiere otro nombre) y la descripción del `.service` dice «Biobacter». No afectan al funcionamiento.
+**Limitaciones conocidas:**
+- Asume Linux clásico: `lastlog` tradicional (no `lastlog2`), `chage` y `/etc/shadow`.
+- El panel corre como root y usa HTTP Basic sin límite de intentos: úsalo solo por túnel SSH.
+- No bloquees ni quites `sudo` a la cuenta con la que entras por SSH.
 
-**5. Antes de usarlo:** sustituya `tu-servidor`, `tu-puerto` y `tu-usuario` por los de su servidor. No bloquees ni quites `sudo` a la cuenta con la que entras por SSH.
+**Nombres:** la unidad se llama `biobacter-dashboard` (si la renombras, cambia también los comandos `systemctl`/`journalctl`) y la descripción del `.service` dice «Biobacter». No afectan al funcionamiento.
 
 ## Problemas
 
@@ -198,10 +193,10 @@ Para instalarlo en un servidor distinto (p. ej. el de un colega), el procedimien
 |---|---|
 | `ensurepip is not available` al crear el venv | Falta `python3-venv` (`sudo apt install python3-venv`) |
 | Servicio en `failed` | `journalctl -u biobacter-dashboard -n 30`; casi siempre falta `/etc/server-dashboard.env` |
-| `localhost:8080` no conecta | El túnel no está abierto, o el 8080 del Mac está ocupado: usa `-L 9090:127.0.0.1:8080` y abre el 9090 |
+| `localhost:8080` no conecta | El túnel no está abierto, o el 8080 local está ocupado: usa `-L 9090:127.0.0.1:8080` y abre el 9090 |
 | El navegador pide la contraseña en bucle | Contraseña mal copiada; relee `/etc/server-dashboard.env` |
 | Falla crear usuarios / borrar | El servicio no corre como root (`User=root` en el `.service`) |
-| `REMOTE HOST IDENTIFICATION HAS CHANGED` | `ssh-keygen -R "[tu-servidor]:tu-puerto"` en el Mac, si sabes que el cambio es legítimo |
+| `REMOTE HOST IDENTIFICATION HAS CHANGED` | `ssh-keygen -R "[tu-servidor]:tu-puerto"` en tu equipo, si sabes que el cambio es legítimo |
 | Discos: no aparece el RAID | Solo se detecta RAID por software (`/proc/mdstat`). RAID de controladora, ZFS o LVM-RAID se ven como discos normales |
-| Espacio: «No existe /raid1/users» | Ruta distinta en el servidor: define `DASH_USERS_ROOT` |
+| Espacio: «No existe …» | La ruta de `DASH_USERS_ROOT` no existe en el servidor: corrígela en el env |
 | Historial vacío | Normal al principio; se llena desde que arranca el servicio |

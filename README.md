@@ -3,14 +3,14 @@
 Versión 1.0.0 · [CHANGELOG](CHANGELOG.md) · Licencia MIT
 
 ---
-En la Mac
+En tu equipo
 
 ```bash
 ssh -p tu-puerto -L 8080:127.0.0.1:8080 tu-usuario@tu-servidor
 ```
 Entra a <http://localhost:8080> con `admin` y la contraseña de `/etc/server-dashboard.env`.
 
-Para actualizar el servidor desde el Mac: `deploy/deploy.sh` (sube, copia a `/opt/server-dashboard` y reinicia; `--pip` reinstala dependencias).
+Para actualizar el servidor desde tu equipo: `deploy/deploy.sh` (sube, copia a `/opt/server-dashboard` y reinicia; `--pip` reinstala dependencias).
  
  ---
  
@@ -20,8 +20,8 @@ Un solo proceso Python (FastAPI + psutil), sin base de datos externa y sin depen
 | Pestaña | Qué hace |
 |---|---|
 | **Recursos** | CPU total y por núcleo (cuadrícula compacta, pensada para muchos núcleos), carga, RAM, swap, discos, tráfico de red, temperaturas, uptime y top 8 procesos de usuarios (con opción de incluir root y sistema). Se refresca cada 2 s. |
-| **Discos** | Inventario de los discos físicos, con el **punto de montaje** (`/raid1`, `/boot`…) como título de cada tarjeta: modelo, tipo (SSD/HDD), capacidad, particiones, **espacio total, usado y libre** por sistema de archivos, y estado de los **arrays RAID** (`/proc/mdstat`: nivel, discos caídos, reconstrucción en curso). |
-| **Espacio** | Tamaño total del home de cada usuario de `/raid1/users/` (lista ordenada de mayor a menor) y, al hacer clic en uno, un **explorador gráfico** con barras de tamaño por carpeta para entrar, seleccionar y **eliminar** y así liberar espacio. |
+| **Discos** | Inventario de los discos físicos, con el **punto de montaje** (`/`, `/boot`…) como título de cada tarjeta: modelo, tipo (SSD/HDD), capacidad, particiones, **espacio total, usado y libre** por sistema de archivos, y estado de los **arrays RAID** (`/proc/mdstat`: nivel, discos caídos, reconstrucción en curso). |
+| **Espacio** | Tamaño total del home de cada usuario de `DASH_USERS_ROOT` (lista ordenada de mayor a menor) y, al hacer clic en uno, un **explorador gráfico** con barras de tamaño por carpeta para entrar, seleccionar y **eliminar** y así liberar espacio. |
 | **Usuarios** | Crear, buscar, filtrar y ordenar (por nombre, UID, último acceso o procesos), ver quién lleva tiempo sin conectarse y eliminar (con o sin home). El **Detalle** de cada usuario reúne y permite editar todos sus datos: nombre completo, shell, sudo, bloqueo, contraseña, expiración de la cuenta, cuota, grupos y claves SSH. |
 | **Grupos** | Crear y eliminar grupos, con buscador y filtros para acortar la lista. La pertenencia se edita desde el detalle de cada usuario. |
 | **Historial** | CPU, memoria, red y disco `/` de la última hora, 6 h, 24 h o 7 días (SQLite, una muestra cada 10 s). |
@@ -46,7 +46,7 @@ Todo se actualiza solo; la barra superior muestra **en vivo** (verde) o **sin co
 - **Arrays RAID:** `disco OK` / `disco caído` por cada miembro (equivale al `[UU]` / `[_U]` de `/proc/mdstat`). **DEGRADADO** en rojo = el array sigue funcionando pero sin redundancia: hay que reemplazar el disco. Si ves «resync/recovery X %», se está reconstruyendo.
 
 ### Espacio
-- Lista cada carpeta de `/raid1/users/` con su tamaño total (espacio **real** ocupado en disco, como `du`). Haz **clic** en una fila para abrir su contenido en el explorador de abajo.
+- Lista cada carpeta de `DASH_USERS_ROOT` con su tamaño total (espacio **real** ocupado en disco, como `du`). Haz **clic** en una fila para abrir su contenido en el explorador de abajo.
 - **Explorador:** cada elemento muestra su tamaño y qué porcentaje de la carpeta actual representa. Clic en una carpeta para entrar; las migas de pan arriba y «↑ subir» para volver. Las filas en gris son rutas protegidas (no se pueden borrar desde el panel).
 - **Cuotas:** cada home muestra su uso frente a sus límites (blando y duro). Con el uso por encima del blando, la cifra aparece en naranja. Los límites se configuran en INSTALL.md (sección Cuotas de disco).
 - Para borrar: marca las casillas → **Eliminar seleccionados** → revisa la lista y el espacio a liberar → confirma. Es **definitivo** (no hay papelera).
@@ -69,7 +69,7 @@ Todo se actualiza solo; la barra superior muestra **en vivo** (verde) o **sin co
 Crear y eliminar grupos (solo los normales, más `sudo` y `docker`). Un grupo que es primario de algún usuario no se puede eliminar. Los miembros se asignan desde el detalle de cada usuario. La lista tiene buscador (por grupo o miembro) y casillas para mostrar los grupos del sistema y solo los que tienen miembros.
 
 ### Historial
-Gráficas de CPU, memoria, red, disco `/` y **disco `/raid1`** de 1 h, 6 h, 24 h o 7 d (una muestra cada 10 s; en rangos largos se promedian). Sirve para responder «¿qué pasó anoche?» o ver tendencias. Se guarda 7 días y no se pierde al reiniciar el servicio.
+Gráficas de CPU, memoria, red, disco `/` y **disco de datos** (el montaje de `DASH_USERS_ROOT`) de 1 h, 6 h, 24 h o 7 d (una muestra cada 10 s; en rangos largos se promedian). Sirve para responder «¿qué pasó anoche?» o ver tendencias. Se guarda 7 días y no se pierde al reiniciar el servicio.
 
 ### Recetas rápidas
 | Quiero… | Hago… |
@@ -82,19 +82,19 @@ Gráficas de CPU, memoria, red, disco `/` y **disco `/raid1`** de 1 h, 6 h, 24 h
 | Cortar el acceso a alguien sin borrarlo | **Usuarios** → clic en el nombre → Bloquear |
 | Ver si el servidor anda justo de recursos | **Recursos** (ahora) o **Historial** (tendencia) |
 
-**Aviso de llenado:** en la cabecera aparece un aviso cuando `/raid1` supera el 90 % (naranja) o el 95 % (rojo). Solo se ve con el panel abierto.
+**Aviso de llenado:** en la cabecera aparece un aviso cuando el disco de datos supera el 90 % (naranja) o el 95 % (rojo). Solo se ve con el panel abierto.
 
 ## Liberar espacio desde el panel
 
 1. Pestaña **Discos**: localiza qué sistema de archivos está lleno y comprueba que el RAID no esté degradado.
-2. Pestaña **Espacio**: la primera vez mide sola el home de cada carpeta de `/raid1/users/` y muestra el espacio libre del RAID. Los tamaños aparecen conforme se calculan (3 `du` en paralelo, con `nice` e `ionice` bajos para no molestar a los usuarios) y se guardan: la siguiente vez que abras la pestaña se ven al instante. **Recalcular** los actualiza.
+2. Pestaña **Espacio**: la primera vez mide sola el home de cada carpeta de `DASH_USERS_ROOT` y muestra el espacio libre del disco de datos. Los tamaños aparecen conforme se calculan (3 `du` en paralelo, con `nice` e `ionice` bajos para no molestar a los usuarios) y se guardan: la siguiente vez que abras la pestaña se ven al instante. **Recalcular** los actualiza.
 3. **Haz clic en un usuario** para ver su contenido. El explorador mide cada subcarpeta con `du`; en carpetas muy grandes puede tardar hasta 3 minutos, y si no termina te pide entrar en una subcarpeta.
 4. Marca lo que sobra y pulsa **Eliminar seleccionados**. Verás la lista y el espacio que se liberará, y debes confirmar que es irreversible. **No hay papelera.** Tras borrar se vuelve a medir solo el home afectado.
 
 Notas:
 - Un archivo que sigue abierto por un proceso no libera espacio hasta que ese proceso lo cierre (`sudo lsof +L1`).
 - El borrado queda registrado en el journal: `sudo journalctl -u biobacter-dashboard | grep fs.delete`.
-- El panel **no** puede borrar: `/`, puntos de montaje, `/home`, `/raid1/users` ni la carpeta home de cada usuario (usa Usuarios → Eliminar), `/bin /boot /dev /etc /lib* /proc /root /run /sbin /sys /usr /snap /var/lib` ni su propia carpeta. Tampoco se puede borrar **ninguna carpeta que contenga una de esas rutas**: por ejemplo `/var` (contiene `/var/lib`), `/opt` (contiene el panel) o `/raid1` (contiene los homes).
+- El panel **no** puede borrar: `/`, puntos de montaje, `/home`, `DASH_USERS_ROOT` ni la carpeta home de cada usuario (usa Usuarios → Eliminar), `/bin /boot /dev /etc /lib* /proc /root /run /sbin /sys /usr /snap /var/lib` ni su propia carpeta. Tampoco se puede borrar **ninguna carpeta que contenga una de esas rutas**: por ejemplo `/var` (contiene `/var/lib`), `/opt` (contiene el panel) o `/raid1` (contiene los homes).
 - Sí se puede borrar *dentro* de los homes y dentro de carpetas como `/var/log`, `/tmp`, `/srv`, `/mnt`, `/media` u `/opt/otra-app`, siempre que no contengan rutas protegidas.
 - El borrado trabaja con descriptores de archivo y `O_NOFOLLOW`: ni un enlace simbólico ni un cambio de carpeta a mitad de operación puede desviarlo fuera de la ruta elegida, y no cruza a otros sistemas de archivos.
 
