@@ -27,3 +27,8 @@ Dashboard.zip
 
 # Permisos locales de Claude Code
 .claude/settings.local.json
+
+# Material local fuera del repositorio
+copilot/
+scripts/
+docs/Registro-cuotas-2026-10-26.md
