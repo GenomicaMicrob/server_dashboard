@@ -1,6 +1,6 @@
 # Server Dashboard (Ubuntu)
 
-Versión 1.0.0 · [CHANGELOG](CHANGELOG.md) · Licencia MIT
+Versión 1.1.0 · [CHANGELOG](CHANGELOG.md) · Licencia MIT
 
 ---
 En tu equipo
