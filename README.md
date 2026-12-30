@@ -3,16 +3,6 @@
 Versión 1.2.0 · [CHANGELOG](CHANGELOG.md) · Licencia MIT
 
 ---
-En tu equipo
-
-```bash
-ssh -p 2026 -L 8080:127.0.0.1:8080 bruno@187.141.201.50
-```
-Entra a <http://localhost:8080> con `admin` y la contraseña de `/etc/server-dashboard.env`.
-
-Para actualizar el servidor desde tu equipo: `deploy/deploy.sh` (sube, copia a `/opt/server-dashboard` y reinicia; `--pip` reinstala dependencias).
- 
- ---
  
 Panel web ligero para vigilar los recursos de un servidor Ubuntu y administrar sus usuarios. Junto al nombre del servidor muestra la versión de Ubuntu, el kernel, los hilos y la RAM.
 Un solo proceso Python (FastAPI + psutil), sin base de datos externa y sin dependencias de CDN: funciona sin salida a Internet.
