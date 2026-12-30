@@ -9,12 +9,14 @@ import datetime
 import glob
 import hashlib
 import grp
+import ipaddress
 import json
 import logging
 import os
 import pwd
 import re
 import secrets
+import shutil
 import sqlite3
 import stat
 import smtplib
@@ -23,6 +25,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from email.message import EmailMessage
@@ -38,7 +41,7 @@ from pydantic import BaseModel
 
 DASH_USER = os.environ.get("DASH_USER", "")
 DASH_PASS = os.environ.get("DASH_PASS", "")
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 STATIC = Path(__file__).parent / "static"
 USERNAME_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 
@@ -50,18 +53,30 @@ async def lifespan(_app):
     global DATA_MOUNT
     DATA_MOUNT = quota_mount()
     threading.Thread(target=sampler, daemon=True).start()  # muestreo del historial
+    threading.Thread(target=sec_worker, daemon=True).start()  # accesos SSH y actualizaciones
     yield
 
 
 app = FastAPI(title="Server Dashboard", version=VERSION, docs_url=None, redoc_url=None, lifespan=lifespan)
 security = HTTPBasic()
 CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
+_auth_fails = []  # (hora, ip) de cada contraseña incorrecta: límite de intentos y pestaña Seguridad
+AUTH_MAX_FAILS, AUTH_WINDOW = 10, 300
 
 
 def auth(request: Request, creds: HTTPBasicCredentials = Depends(security)):
+    # cualquier usuario local llega a 127.0.0.1:8080: sin límite podría probar contraseñas sin fin
+    now = time.time()
+    if sum(1 for t, _ in _auth_fails if now - t < AUTH_WINDOW) >= AUTH_MAX_FAILS:
+        raise HTTPException(429, "Demasiados intentos fallidos: espera 5 minutos")
     ok = secrets.compare_digest(creds.username.encode(), DASH_USER.encode()) & \
          secrets.compare_digest(creds.password.encode(), DASH_PASS.encode())
     if not (DASH_USER and DASH_PASS and ok):
+        if DASH_USER and DASH_PASS:
+            ip = request.client.host if request.client else "?"
+            _auth_fails.append((now, ip))
+            del _auth_fails[:-5000]
+            log.warning("Contraseña incorrecta en el panel desde %s", ip)
         raise HTTPException(401, "Credenciales inválidas", {"WWW-Authenticate": "Basic"})
     # Basic auth se reenvía solo entre sitios: exigir cabecera propia en escrituras (anti-CSRF)
     if request.method != "GET":
@@ -717,11 +732,20 @@ TYPES = {"ssh-ed25519", "ssh-rsa", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384",
          "ecdsa-sha2-nistp521", "sk-ssh-ed25519@openssh.com", "sk-ecdsa-sha2-nistp256@openssh.com"}
 def fp(b):
     return "SHA256:" + base64.b64encode(hashlib.sha256(base64.b64decode(b, validate=True)).digest()).decode().rstrip("=")
+def bits(t, b):
+    if t != "ssh-rsa":
+        return None
+    d, i, parts = base64.b64decode(b), 0, []
+    while len(parts) < 3 and i + 4 <= len(d):  # tipo, exponente, módulo (cada uno con su longitud de 4 bytes)
+        n = int.from_bytes(d[i:i + 4], "big")
+        parts.append(d[i + 4:i + 4 + n])
+        i += 4 + n
+    return int.from_bytes(parts[2], "big").bit_length() if len(parts) == 3 else None
 def parse(line):
     p = line.split(None, 2)
     if len(p) >= 2 and p[0] in TYPES:
         try:
-            return {"type": p[0], "fp": fp(p[1]), "comment": p[2] if len(p) > 2 else ""}
+            return {"type": p[0], "fp": fp(p[1]), "comment": p[2] if len(p) > 2 else "", "bits": bits(p[0], p[1])}
         except Exception:
             pass
     return None
@@ -1052,8 +1076,8 @@ def home_refresh(name: str):
 
 # ---------- cuotas de disco (requiere usrquota en el montaje de USERS_ROOT) ----------
 GIB = 1024 ** 3
-QUOTA_SOFT_GB = float(os.environ.get("DASH_QUOTA_SOFT_GB", "15"))  # límite blando por defecto (GiB)
-QUOTA_HARD_GB = float(os.environ.get("DASH_QUOTA_HARD_GB", "20"))  # límite duro por defecto (GiB)
+QUOTA_SOFT_GB = float(os.environ.get("DASH_QUOTA_SOFT_GB", "30"))  # límite blando por defecto (GiB)
+QUOTA_HARD_GB = float(os.environ.get("DASH_QUOTA_HARD_GB", "35"))  # límite duro por defecto (GiB)
 # línea de repquota: nombre o uid, flags (-- / +- ...), usado, blando, duro (en KiB)
 QUOTA_LINE = re.compile(r"^(\S+)\s+[-+]{2}\s+(\d+)\s+(\d+)\s+(\d+)")
 
@@ -1097,9 +1121,10 @@ def quota_report():
             if not x:
                 continue
             name = x.group(1)
-            if name.isdigit():  # repquota -n muestra uids; los pasamos a nombres
+            uid = name.lstrip("#")  # repquota -n muestra uids como «#1001»
+            if uid.isdigit():  # los pasamos a nombres
                 try:
-                    name = pwd.getpwuid(int(name)).pw_name
+                    name = pwd.getpwuid(int(uid)).pw_name
                 except KeyError:
                     continue
             users[name] = {"used": int(x.group(2)) * 1024, "soft": int(x.group(3)) * 1024,
@@ -1295,6 +1320,687 @@ def fs_delete(req: DelReq):
         except (OSError, RecursionError) as e:
             results.append({"path": raw, "ok": False, "error": getattr(e, "strerror", None) or str(e)})
     return {"results": results, "freed": sum(r.get("freed", 0) for r in results)}
+
+
+# ---------- seguridad ----------
+SSHD = "/usr/sbin/sshd"
+SSH_DROPIN = "/etc/ssh/sshd_config.d/00-server-dashboard.conf"  # 00-: se lee antes que 50-cloud-init.conf y gana (en sshd vale el primer valor)
+F2B_JAIL = "/etc/fail2ban/jail.d/server-dashboard.local"
+AUTO_UPG = "/etc/apt/apt.conf.d/20auto-upgrades"
+ENV_FILE = "/etc/server-dashboard.env"
+C_ENV = {**os.environ, "LC_ALL": "C"}  # salida en inglés para poder leerla
+# systemd-run: apt corre en su propia unidad; si una actualización reinicia el panel, apt no se corta a medias
+APT = ["systemd-run", "--quiet", "--pipe", "--wait", "--collect", "--setenv=DEBIAN_FRONTEND=noninteractive",
+       "apt-get", "-y", "-q", "-o", "DPkg::Lock::Timeout=300",
+       "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"]
+APT_UPDATE = APT[:6] + ["apt-get", "-q", "update"]
+INSTALLABLE = {"fail2ban": ["fail2ban", "python3-systemd"], "ufw": ["ufw"], "unattended-upgrades": ["unattended-upgrades"]}
+PKG_RE = re.compile(r"^[a-z0-9][a-z0-9+.-]*$")
+PORT_RE = re.compile(r"^(\d{1,5})/(tcp|udp)$")
+F2B_CONF = """# Gestionado por el panel (pestaña Seguridad)
+[sshd]
+enabled = true
+backend = systemd
+journalmatch = SYSLOG_IDENTIFIER=sshd + SYSLOG_IDENTIFIER=sshd-session
+maxretry = 5
+findtime = 10m
+bantime = 1h
+bantime.increment = true
+"""
+sec_cache = {"logins": None, "updates": None}
+_db.execute("CREATE TABLE IF NOT EXISTS ssh_known (user TEXT, ip TEXT, first INTEGER, PRIMARY KEY (user, ip))")
+_db.commit()
+
+
+def sh(cmd, timeout=60):
+    """Como run() pero sin lanzar error: None si el programa no existe o tarda demasiado."""
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, env=C_ENV, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def pkg_installed(name: str) -> bool:
+    r = sh(["dpkg-query", "-W", "-f=${Status}", name])
+    return bool(r and r.stdout.endswith(" installed"))
+
+
+def svc_active(name: str) -> bool:
+    r = sh(["systemctl", "is-active", name])
+    return bool(r and r.stdout.strip() == "active")
+
+
+def write_file(path: str, text: str, mode=0o644):
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        f.write(text)
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+
+
+# --- accesos SSH (journal de sshd) ---
+SSH_LINE = re.compile(r"^(\d+)\.\d+ \S+ sshd(?:-session)?\[(\d+)\]: (.*)$")
+SSH_OK = re.compile(r"^Accepted (\S+) for (\S+) from (\S+) port")
+SSH_FAIL = [re.compile(r"^Failed \S+ for (?:invalid user )?(\S*) from (\S+) port"),
+            re.compile(r"^Invalid user (\S*) from (\S+) port"),
+            re.compile(r"(?:Connection closed by|Disconnected from) (?:authenticating|invalid) user (\S*) (\S+) port"),
+            re.compile(r"maximum authentication attempts exceeded for (?:invalid user )?(\S*) from (\S+) port")]
+PW_METHODS = {"password", "keyboard-interactive/pam"}
+
+
+def ssh_events(days=7) -> list:
+    """Una entrada por conexión SSH (los mensajes se agrupan por el PID de sshd): correcta o fallida."""
+    conns, by_pid = [], {}
+    try:
+        p = subprocess.Popen(["nice", "-n", "10", "journalctl", "-q", "--no-pager", "-o", "short-unix",
+                              "-t", "sshd", "-t", "sshd-session", f"--since=-{days}d"],
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace", env=C_ENV)
+    except OSError:
+        return []
+    for line in p.stdout:
+        m = SSH_LINE.match(line)
+        if not m:
+            continue
+        ts, pid, msg = int(m.group(1)), m.group(2), m.group(3)
+        ok = SSH_OK.search(msg)
+        x = ok or next((y for y in (rx.search(msg) for rx in SSH_FAIL) if y), None)
+        if not x:
+            continue
+        c = by_pid.get(pid)
+        if not c or ts - c["ts"] > 600:  # PID reutilizado: es otra conexión
+            c = by_pid[pid] = {"ts": ts, "ok": False, "user": "", "ip": "", "method": ""}
+            conns.append(c)
+        if ok:
+            c.update(ok=True, method=ok.group(1), user=ok.group(2), ip=ok.group(3), ts=ts)
+        else:
+            c["user"], c["ip"] = c["user"] or x.group(1), x.group(2)
+    p.wait()
+    return conns
+
+
+def login_report():
+    now, conns = time.time(), ssh_events()
+    fails = [c for c in conns if not c["ok"] and c["ip"]]
+    oks = sorted((c for c in conns if c["ok"]), key=lambda c: c["ts"])
+    day = [c for c in fails if now - c["ts"] < 86400]
+    ips = {}
+    for c in fails:
+        e = ips.setdefault(c["ip"], {"ip": c["ip"], "count": 0, "last": 0, "users": set()})
+        e["count"] += 1
+        e["last"] = max(e["last"], c["ts"])
+        if c["user"]:
+            e["users"].add(c["user"])
+    hours = [0] * 24  # índice 0 = la hora más antigua, 23 = la actual
+    for c in day:
+        hours[23 - min(23, int((now - c["ts"]) // 3600))] += 1
+    with _db_lock:  # pares usuario-IP ya vistos: el primero de cada par se marca como «IP nueva»
+        known = {(u, i): f for u, i, f in _db.execute("SELECT user, ip, first FROM ssh_known")}
+        base = not known  # primera lectura: todo lo que ya hay se toma como conocido
+        for c in oks:
+            k = (c["user"], c["ip"])
+            if k not in known:
+                known[k] = 0 if base else c["ts"]
+                _db.execute("INSERT OR IGNORE INTO ssh_known VALUES (?,?,?)", (*k, known[k]))
+        _db.commit()
+    pw_users = {}
+    for c in oks:
+        if c["method"] in PW_METHODS:
+            pw_users[c["user"]] = c["ts"]
+    return {"at": now, "fail24": len(day), "ips24": len({c["ip"] for c in day}), "fail7": len(fails),
+            "ok24": sum(1 for c in oks if now - c["ts"] < 86400), "hours": hours,
+            "ips": [{**e, "users": sorted(e["users"])[:6], "nusers": len(e["users"])}
+                    for e in sorted(ips.values(), key=lambda e: -e["count"])[:30]],
+            "users": [{"user": u, "count": n, "exists": pwd_has(u)}
+                      for u, n in Counter(c["user"] for c in fails if c["user"]).most_common(20)],
+            "accepted": [{**c, "new": known.get((c["user"], c["ip"])) == c["ts"]} for c in oks[::-1][:30]],
+            "ok_ips": sorted({c["ip"] for c in oks}), "pw_users": pw_users}
+
+
+# --- actualizaciones ---
+def updates_report():
+    r = sh(["apt", "list", "--upgradable"], 120)
+    pk = []
+    for l in (r.stdout if r else "").splitlines():
+        m = re.match(r"^([^/\s]+)/(\S+) (\S+) \S+ \[upgradable from: ([^\]]+)\]", l)
+        if m:
+            pk.append({"name": m.group(1), "new": m.group(3), "old": m.group(4), "security": "-security" in m.group(2)})
+    pk.sort(key=lambda p: (not p["security"], p["name"]))
+    stamps = [os.path.getmtime(f) for f in ("/var/lib/apt/periodic/update-success-stamp", "/var/lib/apt/lists")
+              if os.path.exists(f)]
+    reboot_pkgs = []
+    try:
+        reboot_pkgs = sorted(set(open("/var/run/reboot-required.pkgs").read().split()))
+    except OSError:
+        pass
+    return {"at": time.time(), "packages": pk, "security": sum(p["security"] for p in pk),
+            "lists_at": max(stamps) if stamps else None,
+            "reboot": os.path.exists("/var/run/reboot-required"), "reboot_pkgs": reboot_pkgs}
+
+
+def autoupd_status():
+    r = sh(["apt-config", "dump"])
+    on = bool(r and re.search(r'^APT::Periodic::Unattended-Upgrade "1";', r.stdout, re.M))
+    f = "/var/log/unattended-upgrades/unattended-upgrades.log"
+    return {"installed": pkg_installed("unattended-upgrades"), "on": on,
+            "last": os.path.getmtime(f) if os.path.exists(f) else None}
+
+
+def write_autoupd(on: bool):
+    v = "1" if on else "0"
+    write_file(AUTO_UPG, f'APT::Periodic::Update-Package-Lists "{v}";\nAPT::Periodic::Unattended-Upgrade "{v}";\n')
+
+
+def sec_worker():
+    last_upd = 0
+    while True:
+        try:
+            sec_cache["logins"] = login_report()
+        except Exception:
+            log.exception("Lectura de accesos SSH fallida; se reintentará")
+        if time.time() - last_upd > 900:
+            try:
+                sec_cache["updates"], last_upd = updates_report(), time.time()
+            except Exception:
+                log.exception("Consulta de actualizaciones fallida; se reintentará")
+        time.sleep(300)
+
+
+# --- tareas largas (apt) en segundo plano, una a la vez ---
+JOB = {"state": "idle"}
+_job_lock = threading.Lock()
+
+
+def start_job(title: str, steps: list):
+    with _job_lock:
+        if JOB.get("state") == "running":
+            raise HTTPException(409, "Ya hay una tarea en curso: " + JOB.get("title", ""))
+        JOB.clear()
+        JOB.update(state="running", title=title, log="", started=time.time())
+    threading.Thread(target=_run_job, args=(steps,), daemon=True).start()
+    return {"ok": True}
+
+
+def _run_job(steps):
+    try:
+        for s in steps:
+            if callable(s):
+                s()
+                continue
+            JOB["log"] += "$ " + " ".join(s[s.index("apt-get"):] if "apt-get" in s else s) + "\n"
+            p = subprocess.Popen(s, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                 text=True, errors="replace", env=C_ENV)
+            for line in p.stdout:
+                JOB["log"] = (JOB["log"] + line)[-20000:]
+            if p.wait():
+                raise RuntimeError(f"terminó con código {p.returncode}")
+        JOB["state"] = "done"
+    except Exception as ex:
+        log.exception("Tarea de seguridad fallida")
+        JOB.update(state="error", error=getattr(ex, "detail", None) or str(ex))
+    JOB["finished"] = time.time()
+    try:
+        sec_cache["updates"] = updates_report()
+    except Exception:
+        pass
+
+
+def job_view():
+    return {**JOB, "log": JOB.get("log", "")[-6000:]}
+
+
+# --- configuración de SSH ---
+SSH_CHECKS = [
+    {"key": "permitrootlogin", "name": "PermitRootLogin", "label": "Entrar como root", "rec": "no", "sev": "bad",
+     "good": lambda v: v != "yes", "options": ("no", "prohibit-password"),
+     "help": "Con «yes» cualquiera puede probar la contraseña de root. Lo normal es entrar con tu usuario y usar sudo."},
+    {"key": "passwordauthentication", "name": "PasswordAuthentication", "label": "Entrar con contraseña",
+     "rec": "no", "sev": "warn", "good": lambda v: v == "no", "options": ("no", "yes"),
+     "help": "Con «yes» cualquiera en Internet puede probar contraseñas. Con «no» solo se entra con clave SSH."},
+    {"key": "kbdinteractiveauthentication", "name": "KbdInteractiveAuthentication",
+     "label": "Contraseña interactiva", "rec": "no", "sev": "warn", "good": lambda v: v == "no", "options": ("no", "yes"),
+     "help": "Otra forma de pedir contraseña (vía PAM). Conviene igual que la anterior."},
+    {"key": "permitemptypasswords", "name": "PermitEmptyPasswords", "label": "Contraseñas vacías", "rec": "no",
+     "sev": "bad", "good": lambda v: v == "no", "options": ("no",),
+     "help": "Con «yes» una cuenta sin contraseña entra sin escribir nada."},
+    {"key": "pubkeyauthentication", "name": "PubkeyAuthentication", "label": "Entrar con clave SSH", "rec": "yes",
+     "sev": "bad", "good": lambda v: v == "yes", "options": ("yes",),
+     "help": "Las claves SSH son la forma segura de entrar; deben estar permitidas."},
+    {"key": "maxauthtries", "name": "MaxAuthTries", "label": "Intentos por conexión", "rec": "4", "sev": "warn",
+     "good": lambda v: v.isdigit() and int(v) <= 4, "options": ("4",),
+     "help": "Cuántas contraseñas o claves se pueden probar en cada conexión antes de cortarla."},
+    {"key": "x11forwarding", "name": "X11Forwarding", "label": "Ventanas gráficas remotas (X11)", "rec": "no",
+     "sev": "info", "good": lambda v: v == "no", "options": ("no", "yes"),
+     "help": "Solo hace falta si alguien abre programas gráficos por SSH (ssh -X). Si nadie lo usa, mejor «no»."},
+]
+
+
+def sshd_effective():
+    """Configuración real de sshd (sshd -T): ya resuelve los Include y los valores por defecto."""
+    if not os.path.exists(SSHD):
+        return None
+    os.makedirs("/run/sshd", 0o755, exist_ok=True)  # sshd -T lo exige; con ssh.socket puede no existir aún
+    r = sh([SSHD, "-T"])
+    if not r or r.returncode:
+        return {"error": (r.stderr.strip() if r else "") or "sshd -T falló"}
+    cfg = {"ports": []}
+    for l in r.stdout.splitlines():
+        k, _, v = l.partition(" ")
+        if k == "port":
+            cfg["ports"].append(v)
+        else:
+            cfg.setdefault(k, v)
+    return cfg
+
+
+def dropin_read() -> dict:
+    d = {}
+    try:
+        for l in open(SSH_DROPIN):
+            f = l.split("#", 1)[0].split()
+            if len(f) == 2:
+                d[f[0].lower()] = f[1]
+    except OSError:
+        pass
+    return d
+
+
+def ssh_report(cfg):
+    if cfg is None:
+        return {"installed": False}
+    if "error" in cfg:
+        return {"installed": True, "error": cfg["error"], "rows": [], "ports": []}
+    managed, rows = dropin_read(), []
+    for c in SSH_CHECKS:
+        v = cfg.get(c["key"])
+        if v is not None:
+            rows.append({"key": c["key"], "label": c["label"], "help": c["help"], "value": v, "rec": c["rec"],
+                         "state": "ok" if c["good"](v) else c["sev"], "managed": c["key"] in managed})
+    return {"installed": True, "rows": rows, "ports": cfg["ports"], "dropin": SSH_DROPIN}
+
+
+def ssh_ports(cfg, ports) -> set:
+    """Puertos por los que se entra a SSH: config de sshd, lo que escucha sshd y el ssh.socket de systemd."""
+    out = {int(p) for p in (cfg or {}).get("ports", []) if p.isdigit()}
+    out |= {e["port"] for e in ports if e["proto"] == "tcp" and "sshd" in e["procs"]}
+    r = sh(["systemctl", "show", "ssh.socket", "-p", "Listen"])
+    if r and r.returncode == 0:
+        out |= {int(x) for x in re.findall(r":(\d+) \(Stream\)", r.stdout)}
+    return out
+
+
+class SshReq(BaseModel):
+    key: str
+    value: str | None = None  # None = quitar el ajuste del panel y volver al del sistema
+
+
+@app.post("/api/security/ssh", dependencies=[Depends(auth)])
+def ssh_set(req: SshReq):
+    chk = next((c for c in SSH_CHECKS if c["key"] == req.key), None)
+    if not chk or (req.value is not None and req.value not in chk["options"]):
+        raise HTTPException(400, "Ajuste no válido")
+    if not os.path.exists(SSHD):
+        raise HTTPException(409, "No hay servidor SSH instalado")
+    try:
+        old = open(SSH_DROPIN).read()
+    except OSError:
+        old = None
+    names = {c["key"]: c["name"] for c in SSH_CHECKS}
+    d = dropin_read()
+    d.pop(req.key, None)
+    if req.value is not None:
+        d[req.key] = req.value
+    if d:
+        write_file(SSH_DROPIN, "# Gestionado por el panel (pestaña Seguridad). Se lee antes que los demás .conf: sus valores mandan.\n"
+                   + "".join(f"{names.get(k, k)} {v}\n" for k, v in d.items()))
+    elif os.path.exists(SSH_DROPIN):
+        os.remove(SSH_DROPIN)
+    test, cfg = sh([SSHD, "-t"]), sshd_effective()
+    why = None
+    if not test or test.returncode:
+        why = "sshd rechaza la configuración: " + ((test.stderr.strip() if test else "") or "error desconocido")
+    elif req.value is not None and (cfg or {}).get(req.key) != req.value:
+        why = ("Otro ajuste tiene prioridad (¿falta «Include /etc/ssh/sshd_config.d/*.conf» al principio de "
+               "/etc/ssh/sshd_config, o hay un bloque Match?)")
+    if why:  # dejar todo como estaba
+        if old is None:
+            if os.path.exists(SSH_DROPIN):
+                os.remove(SSH_DROPIN)
+        else:
+            write_file(SSH_DROPIN, old)
+        raise HTTPException(409, why + ". No se cambió nada.")
+    # las sesiones abiertas no se cortan; con ssh.socket el servicio puede estar parado y no hace falta recargar
+    for unit in ("ssh", "sshd"):
+        r = sh(["systemctl", "reload", unit])
+        if r and r.returncode == 0:
+            break
+    log.warning("ssh.set %s=%s", req.key, req.value)
+    return {"ok": True}
+
+
+# --- cuentas ---
+def account_report():
+    now, today = time.time(), int(time.time() // 86400)
+    shadow = {}
+    try:
+        for l in open("/etc/shadow"):
+            f = l.rstrip("\n").split(":")
+            if len(f) > 7:
+                shadow[f[0]] = f
+    except OSError:
+        pass
+    ll, shells, out = last_logins(), allowed_shells() - {"/usr/sbin/nologin", "/bin/false"}, []
+    humans = [p for p in pwd.getpwall() if 1000 <= p.pw_uid < 65534]
+    human_names = {p.pw_name for p in humans}
+
+    def add(sev, user, what, act=None):
+        out.append({"sev": sev, "user": user, "what": what, "act": act, "link": user in human_names})
+    for p in pwd.getpwall():
+        if p.pw_uid == 0 and p.pw_name != "root":
+            add("bad", p.pw_name, "Tiene UID 0: es otro root con todos los permisos")
+    open_accounts = []
+    for p in humans:
+        f = shadow.get(p.pw_name)
+        if not f:
+            continue
+        h = f[1]
+        is_locked = h.startswith("!") or (f[7].isdigit() and int(f[7]) <= today)
+        core = h.lstrip("!")
+        if h == "":
+            add("bad", p.pw_name, "Sin contraseña: cualquiera puede entrar con su nombre", "lock")
+        elif core not in ("", "*") and (not core.startswith("$") or core.startswith("$1$")):
+            add("bad", p.pw_name, "Contraseña guardada con un cifrado antiguo (MD5/DES): cámbiala para regenerarla", "detail")
+        if is_locked or p.pw_shell not in shells:
+            continue
+        open_accounts.append(p)
+        t = ll.get(p.pw_uid, (None, ""))[0]
+        if t and now - t > 90 * 86400:
+            add("warn", p.pw_name, f"No entra desde hace {int((now - t) // 86400)} días y la cuenta sigue abierta", "lock")
+
+    def keys_of(p):
+        try:
+            return p.pw_name, keys_op(p.pw_name, op="list")
+        except (HTTPException, OSError, ValueError):
+            return p.pw_name, []
+    with ThreadPoolExecutor(8) as ex:
+        keys = dict(ex.map(keys_of, [p for p in humans if os.path.isdir(p.pw_dir)]))
+    by_fp = {}
+    for u, ks in keys.items():
+        for k in ks:
+            by_fp.setdefault(k["fp"], set()).add(u)
+            if k["type"] == "ssh-rsa" and (k.get("bits") or 0) < 2048:
+                add("bad", u, f"Clave SSH RSA de {k.get('bits') or '?'} bits (débil): sustitúyela por una ed25519", "detail")
+    for us in by_fp.values():
+        if len(us) > 1:
+            us = sorted(us)
+            add("warn", us[0], "La misma clave SSH entra en varias cuentas: " + ", ".join(us), "detail")
+    try:
+        nroot = sum(1 for l in open("/root/.ssh/authorized_keys") if l.strip() and not l.lstrip().startswith("#"))
+    except OSError:
+        nroot = 0
+    if nroot:
+        add("info", "root", f"root acepta {nroot} clave(s) SSH: quien la tenga entra directamente como root")
+    for fn in ["/etc/sudoers", *sorted(glob.glob("/etc/sudoers.d/*"))]:
+        try:
+            for l in open(fn):
+                s = l.strip()
+                if s and not s.startswith("#") and "NOPASSWD" in s:
+                    add("warn", s.split()[0], f"sudo sin pedir contraseña ({fn}): {s}")
+        except OSError:
+            pass
+    try:
+        docker = sorted(grp.getgrnam("docker").gr_mem)
+    except KeyError:
+        docker = []
+    for u in docker:
+        add("info", u, "Está en el grupo docker: puede hacerse root a través de Docker", "detail")
+    rank = {"bad": 0, "warn": 1, "info": 2}
+    out.sort(key=lambda f: (rank[f["sev"]], f["user"]))
+    return {"findings": out, "sudo": sorted(sudoers()), "docker": docker,
+            "nokey": sorted(p.pw_name for p in open_accounts if not keys.get(p.pw_name)),
+            "keys_total": sum(len(k) for k in keys.values())}
+
+
+# --- red y firewall ---
+def listening():
+    """Puertos en escucha (ss): expuesto = se puede llegar desde otra máquina."""
+    r, ports = sh(["ss", "-H", "-tulpn"]), {}
+    for l in (r.stdout if r else "").splitlines():
+        f = l.split()
+        if len(f) < 5:
+            continue
+        addr, _, port = f[4].rpartition(":")
+        if not port.isdigit():
+            continue
+        local_only = "%lo" in addr
+        addr = addr.strip("[]").split("%")[0]
+        local_only = local_only or addr.startswith("127.") or addr == "::1"
+        e = ports.setdefault((f[0], int(port)), {"proto": f[0], "port": int(port), "addrs": [], "procs": [], "exposed": False})
+        e["addrs"] = sorted(set(e["addrs"]) | {addr})
+        e["procs"] = sorted(set(e["procs"]) | set(re.findall(r'\("([^"]+)"', l)))
+        e["exposed"] = e["exposed"] or not local_only
+    return sorted(ports.values(), key=lambda e: (not e["exposed"], e["port"], e["proto"]))
+
+
+def ufw_status():
+    if not shutil.which("ufw"):
+        return {"installed": False, "active": False, "rules": [], "allowed": {}}
+    r = sh(["ufw", "status", "verbose"])
+    lines = (r.stdout if r else "").splitlines()
+    sep = next((i for i, l in enumerate(lines) if l.startswith("--")), None)
+    rules = [l for l in lines[sep + 1:] if l.strip()] if sep is not None else []
+    allowed = {}  # "22/tcp" o "80" -> all (desde cualquier sitio) / some (solo desde ciertas IPs)
+    for l in rules:
+        m = re.match(r"^(\S+)(?: \(v6\))?\s+ALLOW(?: IN)?\s+(.+?)\s*$", l)
+        if m:
+            tok, full = "22/tcp" if m.group(1) == "OpenSSH" else m.group(1), m.group(2).startswith("Anywhere")
+            if full or tok not in allowed:
+                allowed[tok] = "all" if full else "some"
+    return {"installed": True, "active": any(l.startswith("Status: active") for l in lines), "rules": rules, "allowed": allowed}
+
+
+class FwReq(BaseModel):
+    allow: List[str] = []
+
+
+def check_port(spec: str):
+    m = PORT_RE.match(spec)
+    if not m or not 0 < int(m.group(1)) < 65536:
+        raise HTTPException(400, f"Puerto no válido: {spec}")
+
+
+@app.post("/api/security/firewall/enable", dependencies=[Depends(auth)])
+def fw_enable(req: FwReq):
+    if not shutil.which("ufw"):
+        raise HTTPException(409, "Instala ufw primero")
+    sp = ssh_ports(sshd_effective(), listening())
+    if not sp:
+        raise HTTPException(409, "No se detectó el puerto de SSH: no se activa el firewall para no dejarte fuera")
+    keep = {f"{p}/tcp" for p in sp} | set(req.allow)
+    for s in keep:
+        check_port(s)
+    for s in sorted(keep):  # primero las reglas y después activar: SSH nunca queda cerrado
+        run(["ufw", "allow", s])
+    run(["ufw", "--force", "enable"])
+    log.warning("firewall.enable permitidos=%s", ",".join(sorted(keep)))
+    return {"ok": True}
+
+
+@app.post("/api/security/firewall/disable", dependencies=[Depends(auth)])
+def fw_disable():
+    run(["ufw", "disable"])
+    return {"ok": True}
+
+
+class PortReq(BaseModel):
+    port: str
+    allow: bool
+
+
+@app.post("/api/security/firewall/port", dependencies=[Depends(auth)])
+def fw_port(req: PortReq):
+    check_port(req.port)
+    if req.allow:
+        run(["ufw", "allow", req.port])
+    else:
+        if int(req.port.split("/")[0]) in ssh_ports(sshd_effective(), listening()) and req.port.endswith("/tcp"):
+            raise HTTPException(409, "Es el puerto de SSH: cerrarlo te dejaría fuera del servidor")
+        for spec in (req.port, req.port.split("/")[0]):  # la regla pudo crearse como «80/tcp» o como «80»
+            sh(["ufw", "delete", "allow", spec])
+    return {"ok": True}
+
+
+# --- fail2ban ---
+def f2b_status():
+    inst = bool(shutil.which("fail2ban-client"))
+    act = inst and svc_active("fail2ban")
+    banned, jail = [], False
+    if act:
+        r = sh(["fail2ban-client", "status", "sshd"])
+        jail = bool(r and r.returncode == 0)
+        m = re.search(r"Banned IP list:\s*(.*)", r.stdout) if jail else None
+        banned = m.group(1).split() if m else []
+    return {"installed": inst, "active": act, "jail": jail, "banned": banned, "managed": os.path.exists(F2B_JAIL)}
+
+
+def f2b_configure():
+    write_file(F2B_JAIL, F2B_CONF)
+    run(["systemctl", "enable", "fail2ban"])
+    run(["systemctl", "restart", "fail2ban"])
+
+
+@app.post("/api/security/fail2ban/enable", dependencies=[Depends(auth)])
+def f2b_enable():
+    if not shutil.which("fail2ban-client"):
+        raise HTTPException(409, "Instala fail2ban primero")
+    f2b_configure()
+    return {"ok": True}
+
+
+class IpReq(BaseModel):
+    ip: str
+
+
+def check_ip(s: str) -> str:
+    try:
+        return str(ipaddress.ip_address(s.strip()))
+    except ValueError:
+        raise HTTPException(400, "IP no válida")
+
+
+@app.post("/api/security/ban", dependencies=[Depends(auth)])
+def ban_ip(req: IpReq):
+    ip = check_ip(req.ip)
+    if not f2b_status()["jail"]:
+        raise HTTPException(409, "Instala y activa fail2ban primero")
+    mine = {u.host for u in psutil.users()} | set((sec_cache["logins"] or {}).get("ok_ips", []))
+    if ip in mine or ipaddress.ip_address(ip).is_loopback:
+        raise HTTPException(409, "Esa IP tiene accesos correctos a SSH (¿es tuya o de un usuario?): no se bloquea desde el panel")
+    run(["fail2ban-client", "set", "sshd", "banip", ip])
+    return {"ok": True}
+
+
+@app.post("/api/security/unban", dependencies=[Depends(auth)])
+def unban_ip(req: IpReq):
+    run(["fail2ban-client", "set", "sshd", "unbanip", check_ip(req.ip)])
+    return {"ok": True}
+
+
+# --- instalar paquetes y actualizar ---
+class PkgReq(BaseModel):
+    pkg: str
+
+
+@app.post("/api/security/install", dependencies=[Depends(auth)])
+def sec_install(req: PkgReq):
+    pk = INSTALLABLE.get(req.pkg)
+    if not pk:
+        raise HTTPException(400, "Paquete no permitido")
+    steps = [APT_UPDATE, APT + ["install"] + pk]
+    if req.pkg == "fail2ban":
+        steps.append(f2b_configure)
+    elif req.pkg == "unattended-upgrades":
+        steps.append(lambda: write_autoupd(True))
+    return start_job(f"Instalar {req.pkg}", steps)
+
+
+@app.post("/api/security/updates/check", dependencies=[Depends(auth)])
+def upd_check():
+    return start_job("Buscar actualizaciones", [APT_UPDATE])
+
+
+class UpdReq(BaseModel):
+    security_only: bool = True
+
+
+@app.post("/api/security/updates/install", dependencies=[Depends(auth)])
+def upd_install(req: UpdReq):
+    if not req.security_only:
+        return start_job("Instalar todas las actualizaciones", [APT + ["upgrade"]])
+    names = [p["name"] for p in (sec_cache["updates"] or updates_report())["packages"]
+             if p["security"] and PKG_RE.match(p["name"])]
+    if not names:
+        raise HTTPException(409, "No hay actualizaciones de seguridad pendientes")
+    return start_job("Instalar actualizaciones de seguridad", [APT + ["install", "--only-upgrade"] + names])
+
+
+class OnReq(BaseModel):
+    on: bool
+
+
+@app.post("/api/security/autoupdates", dependencies=[Depends(auth)])
+def autoupd_set(req: OnReq):
+    if req.on and not pkg_installed("unattended-upgrades"):
+        raise HTTPException(409, "Instala unattended-upgrades primero")
+    write_autoupd(req.on)
+    return {"ok": True}
+
+
+# --- el propio panel ---
+def panel_report():
+    host = os.environ.get("DASH_HOST", "127.0.0.1")
+    try:
+        st = os.stat(ENV_FILE)
+        env = {"mode": oct(st.st_mode & 0o777)[2:], "ok": st.st_uid == 0 and not st.st_mode & 0o077}
+    except OSError:
+        env = None
+    now = time.time()
+    fails = [x for x in _auth_fails if now - x[0] < 86400]
+    return {"host": host, "local": host in ("127.0.0.1", "localhost", "::1"), "env": env, "env_file": ENV_FILE,
+            "fails24": len(fails), "last_fail": fails[-1] if fails else None,
+            "max_fails": AUTH_MAX_FAILS, "window": AUTH_WINDOW}
+
+
+@app.post("/api/security/panel/fixperms", dependencies=[Depends(auth)])
+def panel_fixperms():
+    try:
+        os.chown(ENV_FILE, 0, 0)
+        os.chmod(ENV_FILE, 0o600)
+    except OSError as e:
+        raise HTTPException(400, e.strerror or "No se pudo cambiar")
+    return {"ok": True}
+
+
+@app.get("/api/security", dependencies=[Depends(auth)])
+def security_all():
+    cfg, ports, fw = sshd_effective(), listening(), ufw_status()
+    sp = ssh_ports(cfg, ports)
+    for e in ports:
+        e["ssh"] = e["proto"] == "tcp" and e["port"] in sp
+        e["allowed"] = fw["allowed"].get(f"{e['port']}/{e['proto']}") or fw["allowed"].get(str(e["port"]))
+    return {"logins": sec_cache["logins"], "updates": sec_cache["updates"], "autoupd": autoupd_status(),
+            "ssh": ssh_report(cfg), "accounts": account_report(), "firewall": {**fw, "ssh_ports": sorted(sp)},
+            "ports": ports, "fail2ban": f2b_status(), "panel": panel_report(), "job": job_view()}
+
+
+@app.get("/api/security/job", dependencies=[Depends(auth)])
+def security_job():
+    return job_view()
+
+
+@app.post("/api/security/refresh", dependencies=[Depends(auth)])
+def security_refresh():
+    sec_cache["logins"], sec_cache["updates"] = login_report(), updates_report()
+    return {"ok": True}
 
 
 @app.get("/", dependencies=[Depends(auth)])

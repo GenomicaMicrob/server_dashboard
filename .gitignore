@@ -24,3 +24,6 @@ Dashboard.zip
 
 # Notas y credenciales personales
 4biobacter/
+
+# Permisos locales de Claude Code
+.claude/settings.local.json

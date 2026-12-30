@@ -6,7 +6,7 @@ Versión 1.0.0 · [CHANGELOG](CHANGELOG.md) · Licencia MIT
 En tu equipo
 
 ```bash
-ssh -p tu-puerto -L 8080:127.0.0.1:8080 tu-usuario@tu-servidor
+ssh -p 2026 -L 8080:127.0.0.1:8080 bruno@187.141.201.50
 ```
 Entra a <http://localhost:8080> con `admin` y la contraseña de `/etc/server-dashboard.env`.
 
@@ -24,6 +24,7 @@ Un solo proceso Python (FastAPI + psutil), sin base de datos externa y sin depen
 | **Espacio** | Tamaño total del home de cada usuario de `DASH_USERS_ROOT` (lista ordenada de mayor a menor) y, al hacer clic en uno, un **explorador gráfico** con barras de tamaño por carpeta para entrar, seleccionar y **eliminar** y así liberar espacio. |
 | **Usuarios** | Crear, buscar, filtrar y ordenar (por nombre, UID, último acceso o procesos), ver quién lleva tiempo sin conectarse y eliminar (con o sin home). El **Detalle** de cada usuario reúne y permite editar todos sus datos: nombre completo, shell, sudo, bloqueo, contraseña, expiración de la cuenta, cuota, grupos y claves SSH. |
 | **Grupos** | Crear y eliminar grupos, con buscador y filtros para acortar la lista. La pertenencia se edita desde el detalle de cada usuario. |
+| **Seguridad** | Intentos de entrada por SSH (por hora, por IP y por usuario) y últimos accesos correctos; ajustes de SSH con botón para corregirlos; avisos sobre cuentas (sin contraseña, inactivas, claves débiles, sudo sin contraseña); firewall (ufw) y puertos abiertos; bloqueo de IPs con fail2ban; actualizaciones pendientes y automáticas; y la seguridad del propio panel. Si falta fail2ban, ufw o unattended-upgrades, ofrece instalarlos. |
 | **Historial** | CPU, memoria, red y disco `/` de la última hora, 6 h, 24 h o 7 días (SQLite, una muestra cada 10 s). |
 
 > Instalación, configuración y operación: [INSTALL.md](docs/INSTALL.md).
@@ -71,12 +72,24 @@ Crear y eliminar grupos (solo los normales, más `sudo` y `docker`). Un grupo qu
 ### Historial
 Gráficas de CPU, memoria, red, disco `/` y **disco de datos** (el montaje de `DASH_USERS_ROOT`) de 1 h, 6 h, 24 h o 7 d (una muestra cada 10 s; en rangos largos se promedian). Sirve para responder «¿qué pasó anoche?» o ver tendencias. Se guarda 7 días y no se pierde al reiniciar el servicio.
 
+### Seguridad
+Arriba, seis tarjetas resumen el estado: **verde** bien, **naranja** revisar, **rojo** riesgo. Debajo, cada bloque explica qué mira y ofrece la acción para corregirlo; toda acción pide confirmación.
+- **Accesos SSH:** se lee el registro de SSH de los últimos 7 días (se relee cada 5 min o con «Actualizar ahora»). Que haya intentos fallidos es normal en un servidor con SSH abierto a Internet: son robots. Fíjate en los usuarios marcados **cuenta real** (están probando contraseñas contra una cuenta que existe) y en los accesos correctos con **IP nueva** (primera vez que ese usuario entra desde esa IP).
+- **Configuración SSH:** compara la configuración real (`sshd -T`) con la recomendada. «Poner…» guarda el cambio en `/etc/ssh/sshd_config.d/00-server-dashboard.conf`, lo valida con `sshd -t` y lo deshace solo si falla; «Deshacer» vuelve al valor del sistema. Las sesiones abiertas no se cortan. Antes de desactivar las contraseñas, el diálogo lista quién entró con contraseña en la última semana y quién no tiene clave SSH.
+- **fail2ban:** bloquea 1 h la IP que falla 5 veces en 10 min (más si reincide). Desde la tabla de IPs se puede bloquear o desbloquear a mano; el panel no deja bloquear una IP con accesos correctos.
+- **Cuentas:** cuentas sin contraseña, con hash antiguo, abiertas y sin entrar desde hace más de 90 días, claves RSA de menos de 2048 bits, la misma clave en varias cuentas, reglas `NOPASSWD` de sudo, miembros de `docker`, y root con claves SSH.
+- **Firewall:** «Activar firewall» deja siempre abierto el puerto de SSH y pregunta qué otros programas expuestos (RStudio, Jupyter, web…) deben seguir accesibles. Docker publica sus puertos saltándose ufw.
+- **Actualizaciones:** pendientes, con las de seguridad en rojo; aviso si falta reiniciar (el panel no reinicia: hazlo con `sudo reboot` cuando nadie tenga trabajos corriendo). Las instalaciones corren en segundo plano y su salida aparece arriba.
+- **Panel:** que solo escuche en 127.0.0.1, que `/etc/server-dashboard.env` no sea legible por otros usuarios y cuántas contraseñas incorrectas ha recibido. Tras 10 fallos en 5 min, el panel rechaza todo durante 5 min.
+
 ### Recetas rápidas
 | Quiero… | Hago… |
 |---|---|
 | Saber quién está llenando el RAID | **Espacio** → la primera fila → clic (el explorador ya ordena de mayor a menor) |
 | Comprobar la salud del RAID | **Discos** → tarjeta «Arrays RAID» |
 | Dar acceso con clave SSH a alguien | **Usuarios** → clic en el nombre → pegar clave pública |
+| Saber si me están atacando por SSH | **Seguridad** → tarjeta «Intentos SSH fallidos» y tabla de usuarios: preocúpate si aparecen cuentas reales |
+| Endurecer un servidor recién instalado | **Seguridad** → instalar fail2ban, activar actualizaciones automáticas, corregir lo naranja/rojo de SSH y activar el firewall |
 | Encontrar cuentas que ya no se usan | **Usuarios** → filtro «Sin acceso > 90 días» o «Inactivos sin procesos» |
 | Poner fecha de caducidad a una cuenta | **Usuarios** → Detalle → Seguridad → Cuenta expira |
 | Cortar el acceso a alguien sin borrarlo | **Usuarios** → clic en el nombre → Bloquear |

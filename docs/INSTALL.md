@@ -84,7 +84,7 @@ Host mi-servidor
     LocalForward 8080 127.0.0.1:8080
 ```
 
-> No expongas el puerto a Internet: corre como root y la autenticación es HTTP Basic sin límite de intentos. Si algún día lo necesitas, ponle delante un proxy con TLS (Caddy o nginx) y restringe por IP; no cambies `DASH_HOST` a `0.0.0.0` sin eso.
+> No expongas el puerto a Internet: corre como root y la autenticación es HTTP Basic (con un límite de 10 fallos cada 5 min). Si algún día lo necesitas, ponle delante un proxy con TLS (Caddy o nginx) y restringe por IP; no cambies `DASH_HOST` a `0.0.0.0` sin eso.
 
 ## 5. Primer uso (checklist)
 
@@ -105,8 +105,8 @@ Se define en `/etc/server-dashboard.env`; tras editarlo, `sudo systemctl restart
 | `DASH_DB` | `/var/lib/server-dashboard/history.db` (lo fija el `.service`) | Base de datos del historial |
 | `DASH_HOST` | `127.0.0.1` | Interfaz de escucha |
 | `DASH_PORT` | `8080` | Puerto |
-| `DASH_QUOTA_SOFT_GB` | `15` | Límite blando por defecto de cada usuario, en GiB (avisa) |
-| `DASH_QUOTA_HARD_GB` | `20` | Límite duro por defecto, en GiB (impide seguir escribiendo) |
+| `DASH_QUOTA_SOFT_GB` | `30` | Límite blando por defecto de cada usuario, en GiB (avisa) |
+| `DASH_QUOTA_HARD_GB` | `35` | Límite duro por defecto, en GiB (impide seguir escribiendo) |
 | `DASH_SMTP_HOST` | – | Servidor SMTP para enviar correos (opcional; sin él el botón «Enviar prueba» queda desactivado) |
 | `DASH_SMTP_PORT` | `587` | Puerto SMTP |
 | `DASH_SMTP_SECURITY` | `starttls` | `starttls`, `ssl` o `none` |
@@ -120,7 +120,7 @@ Los límites por usuario necesitan cuotas activas en el sistema de archivos dond
 ```bash
 MNT=/datos                          # tu punto de montaje
 DEV=$(findmnt -no SOURCE $MNT)
-sudo lsof +D $MNT | head            # no debe salir nada
+sudo lsof $MNT                      # no debe salir nada (no uses +D: recorre todo el árbol y tarda)
 sudo umount $MNT
 sudo e2fsck -f $DEV
 sudo tune2fs -O quota $DEV
@@ -182,7 +182,8 @@ sudo systemctl daemon-reload
 
 **Limitaciones conocidas:**
 - Asume Linux clásico: `lastlog` tradicional (no `lastlog2`), `chage` y `/etc/shadow`.
-- El panel corre como root y usa HTTP Basic sin límite de intentos: úsalo solo por túnel SSH.
+- El panel corre como root y usa HTTP Basic: úsalo solo por túnel SSH. Cualquier usuario del servidor puede conectar a `127.0.0.1:8080`; tras 10 contraseñas incorrectas en 5 min, el panel rechaza todo durante 5 min (también a ti).
+- La pestaña Seguridad lee el journal de SSH (`journalctl`), así que necesita systemd-journald; los avisos de cuentas asumen `/etc/shadow` y `lastlog` clásicos.
 - No bloquees ni quites `sudo` a la cuenta con la que entras por SSH.
 
 **Nombres:** la unidad se llama `biobacter-dashboard` (si la renombras, cambia también los comandos `systemctl`/`journalctl`) y la descripción del `.service` dice «Biobacter». No afectan al funcionamiento.
