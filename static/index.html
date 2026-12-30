@@ -128,6 +128,12 @@ th.srt i{font-style:normal;margin-left:4px;font-size:9px}
 .hbars i{flex:1;background:var(--bad);border-radius:2px 2px 0 0;opacity:.75}
 pre.log{max-height:240px;overflow:auto;font:11px/1.4 ui-monospace,Menlo,monospace;background:var(--bg);border:1px solid var(--bd);border-radius:9px;padding:8px 10px;white-space:pre-wrap;word-break:break-all;margin:8px 0 0}
 .shelp{font-size:12px;color:var(--mut);line-height:1.3}
+details.hd{display:inline-block;vertical-align:middle;margin-left:6px}details.hd[open]{display:block;margin:6px 0 10px}
+details.hd summary{display:inline-grid;place-items:center;width:17px;height:17px;border-radius:50%;border:1px solid var(--bd);color:var(--mut);font-size:11px;font-weight:600;cursor:pointer;list-style:none;user-select:none;text-transform:none;letter-spacing:0}
+details.hd summary::-webkit-details-marker{display:none}details.hd summary:hover{color:var(--fg);background:var(--hov)}
+details.hd .shelp{text-transform:none;letter-spacing:0;font-weight:400;margin-top:6px}
+#stabs{margin-bottom:14px}#stabs .tag{margin:0}
+.more{margin:6px 0 2px}
 #mtabs{margin:0;box-shadow:none;background:var(--bg);flex:0 1 auto;min-width:0}
 header{flex-wrap:wrap}
 @media(max-width:900px){#mtabs{order:3;width:100%}}
@@ -209,11 +215,19 @@ header{flex-wrap:wrap}
   <div class="dh"><span class="sub" id="secinfo">Cargando…</span><button id="secgo">Actualizar ahora</button></div>
   <div class="grid" id="secsum"></div>
   <div class="card hide" id="secjob" style="margin-bottom:14px"></div>
-  <div class="card" id="seclog" style="margin-bottom:14px"></div>
-  <div class="sgrid"><div class="card" id="secssh"></div><div class="card" id="secf2b"></div></div>
-  <div class="card scroll" id="secacc" style="margin-bottom:14px"></div>
-  <div class="sgrid"><div class="card" id="secfw"></div><div class="card" id="secupd"></div></div>
-  <div class="card" id="secpanel"></div>
+  <div class="tabs" id="stabs"><button data-sub="acc" class="on">Accesos y bloqueos</button><button data-sub="sys">Sistema y cuentas<span id="bsys"></span></button><button data-sub="fw">Firewall y actualizaciones<span id="bfw"></span></button></div>
+  <div data-sp="acc">
+    <div class="card" id="seclog" style="margin-bottom:14px"></div>
+    <div class="card" id="secf2b" style="margin-bottom:14px"></div>
+  </div>
+  <div data-sp="sys" class="hide">
+    <div class="card" id="secssh" style="margin-bottom:14px"></div>
+    <div class="card scroll" id="secacc" style="margin-bottom:14px"></div>
+    <div class="card" id="secpanel"></div>
+  </div>
+  <div data-sp="fw" class="hide">
+    <div class="sgrid"><div class="card" id="secfw"></div><div class="card" id="secupd"></div></div>
+  </div>
 </section>
 </main>
 
@@ -578,6 +592,8 @@ setInterval(()=>{if(!$('p4').classList.contains('hide'))loadHist()},30000);
 const pct=(u,t)=>t?Math.round(u/t*100):0;
 const hasRaid=n=>n.type.startsWith('raid')||n.children.some(hasRaid);
 const mountRow=m=>`<div class="mt"><div class="sub"><b>${esc(m.path)}</b> · ${fmtB(m.used)} usado · <b style="color:var(--fg)">${fmtB(m.free)} libres</b> de ${fmtB(m.total)} (${m.percent.toFixed(0)}%)</div><div class="bar"><i style="width:${m.percent}%;background:${col(m.percent)}"></i></div></div>`;
+const rnodes=n=>(n.children||[]).flatMap(c=>c.type.startsWith('raid')?[c]:rnodes(c));
+const uniqNodes=l=>[...new Map(l.map(n=>[n.name,n])).values()];
 const mpaths=n=>[...(n.mounts||[]).map(m=>m.path),...(n.children||[]).flatMap(mpaths)];
 function nodeHtml(n){
   const r=n.type.startsWith('raid');
@@ -596,10 +612,23 @@ async function loadDisks(){
         ${[...a.status].map(c=>`<span class="tag ${c==='U'?'ok':'bad'}">${c==='U'?'disco OK':'disco caído'}</span>`).join('')}
         <span class="sub">${a.members.map(m=>esc(m.name)+(m.failed?' (fallo)':m.spare?' (spare)':'')).join(' · ')}</span>
         ${a.progress!=null?`<span class="sub">${esc(a.action)} ${a.progress}%</span>`:''}</div>`).join('')+'</div>':'';
-    $('ddisks').innerHTML=r.disks.map(d=>`<div class="card"><div class="dtitle">${(()=>{const p=[...new Set(mpaths(d))];return p.length?p.map(esc).join(' <span class="sub">·</span> '):'<span class="sub">sin montar</span>'})()}</div><div class="dh">
-      <div><b style="font-size:13px;color:var(--mut)">/dev/${esc(d.name)}</b> <span class="sub">${esc(d.model||'')}</span></div>
-      <div><span class="tag">${d.ssd?'SSD':'HDD'}</span>${d.tran?`<span class="tag">${esc(d.tran)}</span>`:''}${d.children.some(hasRaid)?'<span class="tag ok">RAID</span>':''}<b class="sz" style="margin-left:6px">${fmtB(d.size)}</b></div></div>
-      ${d.mounts.map(mountRow).join('')}${d.children.map(nodeHtml).join('')}</div>`).join('');
+    // discos que son miembros del mismo RAID: una sola tarjeta (el array aparece bajo cada miembro)
+    const groups=[],byKey={};
+    r.disks.forEach(d=>{const k=rnodes(d).map(x=>x.name).sort().join('+');
+      if(k&&byKey[k])byKey[k].disks.push(d);else{const g={key:k,disks:[d]};groups.push(g);if(k)byKey[k]=g}});
+    const lv={};r.raids.forEach(a=>lv[a.name]=a);
+    const dline=d=>`<div class="dh"><div><b style="font-size:13px;color:var(--mut)">/dev/${esc(d.name)}</b> <span class="sub">${esc(d.model||'')}</span></div>
+      <div><span class="tag">${d.ssd?'SSD':'HDD'}</span>${d.tran?`<span class="tag">${esc(d.tran)}</span>`:''}<b class="sz" style="margin-left:6px">${fmtB(d.size)}</b></div></div>`;
+    $('ddisks').innerHTML=groups.map(g=>{
+      const D=g.disks,raid=!!g.key,paths=[...new Set(D.flatMap(mpaths))];
+      const title=paths.length?paths.map(esc).join(' <span class="sub">·</span> '):'<span class="sub">sin montar</span>';
+      if(!raid){const d=D[0];return `<div class="card"><div class="dtitle">${title}</div>${dline(d)}${d.mounts.map(mountRow).join('')}${d.children.map(nodeHtml).join('')}</div>`}
+      const arr=uniqNodes(D.flatMap(rnodes)),lvl=arr.map(n=>(lv[n.name]||{}).level).find(Boolean),bad=arr.some(n=>(lv[n.name]||{}).degraded);
+      const other=D.flatMap(d=>d.children.filter(c=>!hasRaid(c)));
+      return `<div class="card"><div class="dtitle">${title}</div>
+        <div class="dh"><div><span class="tag ok">RAID${lvl?' · '+esc(lvl.replace('raid','')):''}</span> <span class="tag">${D.length} ${D.length===1?'disco':'discos'} en el RAID</span>${bad?' <span class="tag bad">DEGRADADO</span>':''}</div><div><b class="sz">${fmtB(Math.min(...D.map(d=>d.size)))}</b> <span class="sub">por disco</span></div></div>
+        ${D.map(dline).join('')}
+        ${arr.map(nodeHtml).join('')}${other.map(nodeHtml).join('')}</div>`}).join('');
   }catch(e){toast(e.message)}
 }
 
@@ -737,6 +766,10 @@ async function loadSec(){
 function renderSec(s){
   $('secinfo').textContent='Revisado '+new Date().toLocaleTimeString()+(s.logins?` · registros de SSH leídos ${tsf(s.logins.at)}`:'');
   secSum(s);secJob(s.job);
+  const nb=(id,n,c)=>{$(id).innerHTML=n?` <span class="tag ${c}">${n}</span>`:''};
+  const sshN=(s.ssh.rows||[]).filter(r=>r.state!=='ok').length,accN=s.accounts.findings.length;
+  nb('bsys',sshN+accN,s.ssh.rows&&s.ssh.rows.some(r=>r.state==='bad')||s.accounts.findings.some(f=>f.sev==='bad')?'bad':'warn');
+  nb('bfw',(s.updates?s.updates.security:0)+(s.firewall.active?0:1),s.updates&&s.updates.security?'bad':'warn');
   $('seclog').innerHTML=secLogins(s.logins,s.fail2ban);
   $('secssh').innerHTML=secSsh(s.ssh);
   $('secf2b').innerHTML=secF2b(s.fail2ban);
@@ -768,39 +801,72 @@ function secJob(j){
     ${j.error?`<div class="sub" style="color:var(--bad)">${esc(j.error)}</div>`:''}<pre class="log">${esc(j.log||'')}</pre>`;
   const pre=el.querySelector('pre');pre.scrollTop=pre.scrollHeight;
 }
+const BANT={auto:['1 h, y x24 con cada reincidencia (hasta 4 semanas)','1 h (más tiempo si reincide)'],'1h':['1 hora','1 h'],'1d':['1 día','1 día'],'1w':['1 semana','1 semana'],perm:['para siempre (hasta que lo desbloquees)','para siempre']};
+const banTxt=()=>(BANT[SEC&&SEC.fail2ban.bantime]||BANT.auto)[1];
+const HOPEN=new Set(),MORE={ips:0,users:0,acc:0,ssh:0};let SUB='acc';
+const hp=(id,t)=>`<details class="hd" data-hid="${id}" ${HOPEN.has(id)?'open':''}><summary title="Qué es esto">?</summary><div class="shelp">${t}</div></details>`;
+const LIM={ips:10,users:10,acc:5};
+const lim=(k,l)=>MORE[k]?l:l.slice(0,LIM[k]);
+const moreRow=(k,n,cols)=>n>LIM[k]?`<tr><td colspan="${cols}"><button class="more" data-s="more" data-v="${k}">${MORE[k]?'Ver menos':`Ver todas (${n})`}</button></td></tr>`:'';
+function setSub(k){SUB=k;document.querySelectorAll('#p7 [data-sp]').forEach(e=>e.classList.toggle('hide',e.dataset.sp!==k));
+  document.querySelectorAll('#stabs button').forEach(b=>b.classList.toggle('on',b.dataset.sub===k))}
+$('stabs').addEventListener('click',ev=>{const b=ev.target.closest('[data-sub]');if(b)setSub(b.dataset.sub)});
+$('p7').addEventListener('toggle',ev=>{const d=ev.target;if(d.dataset&&d.dataset.hid)d.open?HOPEN.add(d.dataset.hid):HOPEN.delete(d.dataset.hid)},true);
+const selIps=new Set();let banMode='ip',rangeTxt='';
+const v4n=s=>{const m=/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(s);return m?((+m[1]*256+ +m[2])*256+ +m[3])*256+ +m[4]:null};
+function isBanned(ip,list){if(list.has(ip))return true;const n=v4n(ip);if(n===null)return false;
+  for(const b of list){const [a,p]=b.split('/');if(p===undefined)continue;const x=v4n(a);if(x===null)continue;const z=2**(32-+p);if(Math.floor(n/z)===Math.floor(x/z))return true}return false}
+function subnetOf(ip){if(v4n(ip)!==null)return ip.replace(/\.\d+$/,'.0/24');
+  if(!ip.includes(':'))return ip;const [h,t]=ip.split('::'),H=h?h.split(':'):[],T=t?t.split(':'):[];
+  const g=t===undefined?H:H.concat(Array(Math.max(0,8-H.length-T.length)).fill('0'),T);
+  return g.slice(0,4).map(x=>parseInt(x||'0',16).toString(16)).join(':')+'::/64'}
+const banTargets=()=>banMode==='net'?[...new Set([...selIps].map(subnetOf))]:[...selIps];
 function secLogins(L,B){
   if(!L)return '<h2>Accesos SSH</h2><div class="sub">Leyendo los registros de SSH… (la primera vez tarda unos segundos)</div>';
   const mx=Math.max(1,...L.hours),banned=new Set(B.banned);
-  const ips=L.ips.map(e=>`<tr><td><b>${esc(e.ip)}</b></td><td>${e.count}</td><td class="sub">${e.users.map(esc).join(', ')}${e.nusers>e.users.length?` y ${e.nusers-e.users.length} más`:''}</td><td class="sub">${tsf(e.last)}</td>
-    <td style="white-space:nowrap">${banned.has(e.ip)?`<span class="tag bad">bloqueada</span><button data-s="unban" data-v="${esc(e.ip)}">Desbloquear</button>`:`<button class="d" data-s="ban" data-v="${esc(e.ip)}" ${B.jail?'':'disabled title="Instala y activa fail2ban (abajo)"'}>Bloquear</button>`}</td></tr>`).join('');
-  const us=L.users.map(u=>`<tr><td><b>${esc(u.user)}</b></td><td>${u.count}</td><td>${u.exists?'<span class="tag warn" title="Están probando contraseñas contra una cuenta real">cuenta real</span>':'<span class="sub">no existe</span>'}</td></tr>`).join('');
-  const acc=L.accepted.map(a=>`<tr><td class="sub">${tsf(a.ts)}</td><td><b>${esc(a.user)}</b></td><td>${esc(a.ip)}${a.new?' <span class="tag warn" title="Primera vez que este usuario entra desde esta IP">IP nueva</span>':''}</td><td class="sub">${esc(METH[a.method]||a.method)}</td></tr>`).join('');
-  return `<h2>Accesos SSH</h2>
-    <div class="shelp">Cualquier servidor con SSH abierto a Internet recibe intentos de robots que prueban usuarios y contraseñas al azar. Es normal; lo importante es que no puedan acertar (claves SSH en vez de contraseñas) y que se les bloquee (fail2ban).</div>
+  const bset=new Set(B.banned),free=L.ips.filter(e=>!isBanned(e.ip,bset)).map(e=>e.ip);
+  for(const ip of [...selIps])if(!free.includes(ip))selIps.delete(ip);
+  const nsel=selIps.size,tg=banTargets();
+  const ips=lim('ips',L.ips).map(e=>`<tr><td>${isBanned(e.ip,bset)?'':`<input type="checkbox" data-ipsel="${esc(e.ip)}" ${selIps.has(e.ip)?'checked':''}>`}</td><td><b>${esc(e.ip)}</b></td><td>${e.count}</td><td class="sub">${e.users.map(esc).join(', ')}${e.nusers>e.users.length?` y ${e.nusers-e.users.length} más`:''}</td><td class="sub">${tsf(e.last)}</td>
+    <td style="white-space:nowrap">${isBanned(e.ip,bset)?`<span class="tag bad">bloqueada</span>${banned.has(e.ip)?`<button data-s="unban" data-v="${esc(e.ip)}">Desbloquear</button>`:'<span class="sub" title="Dentro de un rango bloqueado: desbloquea el rango (abajo)">por rango</span>'}`:`<button class="d" data-s="ban" data-v="${esc(e.ip)}" ${B.jail?'':'disabled title="Instala y activa fail2ban (abajo)"'}>Bloquear</button>`}</td></tr>`).join('');
+  const us=lim('users',L.users).map(u=>`<tr><td><b>${esc(u.user)}</b></td><td>${u.count}</td><td>${u.exists?'<span class="tag warn" title="Están probando contraseñas contra una cuenta real">cuenta real</span>':'<span class="sub">no existe</span>'}</td></tr>`).join('');
+  const acc=lim('acc',L.accepted).map(a=>`<tr><td class="sub">${tsf(a.ts)}</td><td><b>${esc(a.user)}</b></td><td>${esc(a.ip)}${a.new?' <span class="tag warn" title="Primera vez que este usuario entra desde esta IP">IP nueva</span>':''}</td><td class="sub">${esc(METH[a.method]||a.method)}</td></tr>`).join('');
+  return `<h2>Accesos SSH${hp('logins','Cualquier servidor con SSH abierto a Internet recibe intentos de robots que prueban usuarios y contraseñas al azar. Es normal; lo importante es que no puedan acertar (claves SSH en vez de contraseñas) y que se les bloquee (fail2ban).')}</h2>
     <h3>Intentos fallidos por hora · últimas 24 h <span style="font-weight:400">(${L.fail24} en 24 h · ${L.fail7} en 7 días · ${L.ok24} accesos correctos hoy)</span></h3>
     <div class="hbars">${L.hours.map((n,i)=>`<i title="hace ${23-i} h: ${n} intentos" style="height:${n/mx*100}%"></i>`).join('')}</div>
     <div class="sub" style="display:flex;justify-content:space-between"><span>hace 24 h</span><span>ahora</span></div>
     <div class="sgrid" style="margin:0">
-      <div class="scroll"><h3>IPs con más intentos fallidos (7 días)</h3><table><thead><tr><th>IP</th><th>Intentos</th><th>Usuarios probados</th><th>Último</th><th></th></tr></thead><tbody>${ips||'<tr><td colspan="5" class="sub">Ninguno</td></tr>'}</tbody></table></div>
-      <div class="scroll"><h3>Usuarios que más intentan (7 días)</h3><table><thead><tr><th>Usuario</th><th>Intentos</th><th></th></tr></thead><tbody>${us||'<tr><td colspan="3" class="sub">Ninguno</td></tr>'}</tbody></table></div>
+      <div><h3>IPs que han intentado entrar (7 días) <span style="font-weight:400">· ${L.ips.length} IPs${L.ips.length>=500?' (las 500 con más intentos)':''}</span></h3>
+        <div class="banbar" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0">
+          <button data-s="selall" ${free.length&&B.jail?'':'disabled'}>Seleccionar todas (${free.length})</button>
+          <button data-s="selnone" ${nsel?'':'disabled'}>Quitar selección</button>
+          <select id="banmode" title="Bloquear cada IP por separado o la red /24 (IPv6: /64) a la que pertenece"><option value="ip" ${banMode==='ip'?'selected':''}>cada IP</option><option value="net" ${banMode==='net'?'selected':''}>su rango /24</option></select>
+          <button class="d" data-s="banmany" ${nsel&&B.jail?'':'disabled'}>Bloquear ${nsel?`${tg.length} ${banMode==='net'?'rango'+(tg.length>1?'s':''):'IP'+(tg.length>1?'s':'')}`:'selección'}</button>
+          ${B.jail?'':'<span class="sub">Instala y activa fail2ban (abajo)</span>'}</div>
+        <div class="scroll" style="${MORE.ips?'max-height:420px;overflow-y:auto':''}"><table><thead><tr><th><input type="checkbox" data-ipall title="Seleccionar todas" ${free.length&&nsel===free.length?'checked':''} ${free.length&&B.jail?'':'disabled'}></th><th>IP</th><th>Intentos</th><th>Usuarios probados</th><th>Último</th><th></th></tr></thead><tbody>${ips||'<tr><td colspan="6" class="sub">Ninguno</td></tr>'}${moreRow('ips',L.ips.length,6)}</tbody></table></div></div>
+      <div class="scroll"><h3>Usuarios que más intentan (7 días)</h3><table><thead><tr><th>Usuario</th><th>Intentos</th><th></th></tr></thead><tbody>${us||'<tr><td colspan="3" class="sub">Ninguno</td></tr>'}${moreRow('users',L.users.length,3)}</tbody></table></div>
     </div>
-    <div class="scroll"><h3>Últimos accesos correctos</h3><table><thead><tr><th>Cuándo</th><th>Usuario</th><th>Desde</th><th>Con</th></tr></thead><tbody>${acc||'<tr><td colspan="4" class="sub">Ninguno en 7 días</td></tr>'}</tbody></table></div>`;
+    <div class="scroll"><h3>Últimos accesos correctos</h3><table><thead><tr><th>Cuándo</th><th>Usuario</th><th>Desde</th><th>Con</th></tr></thead><tbody>${acc||'<tr><td colspan="4" class="sub">Ninguno en 7 días</td></tr>'}${moreRow('acc',L.accepted.length,4)}</tbody></table></div>`;
 }
 function secSsh(S){
   if(!S.installed)return '<h2>Configuración SSH</h2><div class="sub">No hay servidor SSH instalado.</div>';
   if(S.error)return `<h2>Configuración SSH</h2><div class="sub" style="color:var(--bad)">${esc(S.error)}</div>`;
-  return `<h2>Configuración SSH</h2><div class="scroll"><table><thead><tr><th>Ajuste</th><th>Ahora</th><th></th><th></th></tr></thead><tbody>${S.rows.map(r=>`<tr>
+  const okN=S.rows.filter(r=>r.state==='ok'&&!r.managed).length;
+  return `<h2>Configuración SSH</h2><div class="scroll"><table><thead><tr><th>Ajuste</th><th>Ahora</th><th></th><th></th></tr></thead><tbody>${(MORE.ssh?S.rows:S.rows.filter(r=>r.state!=='ok'||r.managed)).map(r=>`<tr>
     <td><b>${esc(r.label)}</b><div class="shelp">${esc(r.help)}</div></td><td><code>${esc(r.value)}</code></td><td>${SEV[r.state]}</td>
     <td style="white-space:nowrap">${r.state!=='ok'?`<button data-s="ssh" data-k="${r.key}" data-v="${esc(r.rec)}">Poner «${esc(r.rec)}»</button>`:''}${r.managed?`<button data-s="sshrm" data-k="${r.key}" title="Quita el ajuste del panel y vuelve al del sistema">Deshacer</button>`:''}</td></tr>`).join('')}</tbody></table></div>
-    <div class="shelp" style="margin-top:8px">Puerto: ${S.ports.map(esc).join(', ')}. Los cambios del panel se guardan en <code>${esc(S.dropin)}</code>, se comprueban antes de aplicarse y no cortan las sesiones abiertas (tu túnel sigue).</div>`;
+    ${!MORE.ssh&&okN===S.rows.length?'<div class="sub" style="margin-top:6px">Todos los ajustes están bien.</div>':''}${okN?`<button class="more" data-s="more" data-v="ssh">${MORE.ssh?'Ocultar los correctos':`Mostrar ${okN===1?'el ajuste correcto':`los ${okN} ajustes correctos`}`}</button>`:''}
+    <div class="shelp" style="margin-top:8px">Puerto: ${S.ports.map(esc).join(', ')}. ${hp('sshcfg',`Los cambios del panel se guardan en <code>${esc(S.dropin)}</code>, se comprueban antes de aplicarse y no cortan las sesiones abiertas (tu túnel sigue).`)}</div>`;
 }
 function secF2b(B){
-  const h='<h2>Bloqueo automático de ataques (fail2ban)</h2><div class="shelp">Vigila los intentos de SSH y bloquea durante 1 h la IP que falla 5 veces en 10 minutos (más tiempo si reincide).</div>';
+  const h=`<h2>Bloqueo automático de ataques (fail2ban)${hp('f2b','Vigila los intentos de SSH y bloquea la IP que falla 5 veces en 10 minutos.')}</h2>`;
   if(!B.installed)return h+'<p><span class="tag warn">no instalado</span> <button class="p" data-s="install" data-v="fail2ban">Instalar fail2ban</button></p>';
   if(!B.jail)return h+`<p><span class="tag warn">${B.active?'sin protección de SSH':'inactivo'}</span> <button class="p" data-s="f2bon">Activar protección de SSH</button></p>`;
   return h+`<p><span class="tag ok">activo</span> <span class="sub">${B.banned.length} IPs bloqueadas ahora${B.managed?'':' · usa la configuración propia del servidor'}</span>${B.managed?'':' <button data-s="f2bon" title="Aplica la configuración recomendada">Usar configuración del panel</button>'}</p>
     <div class="chips">${B.banned.map(ip=>`<span class="tag bad">${esc(ip)} <a data-s="unban" data-v="${esc(ip)}" title="Desbloquear" style="color:inherit">✕</a></span>`).join('')}</div>
-    <form id="banf" style="margin-top:10px"><input type="text" id="banip" placeholder="IP a bloquear" required><button class="d">Bloquear IP</button></form>`;
+    <p style="margin-top:10px"><b>Duración del bloqueo:</b> <select id="bantime">${B.bantime?'':'<option value="" selected>personalizada</option>'}${Object.entries(BANT).map(([k,v])=>`<option value="${k}" ${B.bantime===k?'selected':''}>${k==='auto'?'1 h, creciente con reincidencias (recomendada)':k==='perm'?'permanente':v[0]}</option>`).join('')}</select> <span class="sub">afecta a los bloqueos nuevos, automáticos y manuales</span></p>
+    <form id="banf" style="margin-top:10px"><input type="text" id="banip" value="${esc(rangeTxt)}" placeholder="IP o rango: 203.0.113.0/24 · 203.0.113.1-203.0.113.50" style="min-width:320px" required><button class="d">Bloquear IP / rango</button></form>
+    <div style="margin-top:4px">${hp('banrange','Acepta una IP, un rango CIDR (/16 como mucho en IPv4) o un rango «inicio-fin». También puedes poner varios separados por comas. No se bloquea ningún rango que incluya IPs con accesos correctos a SSH ni la tuya. Para desbloquear un rango, pulsa su ✕.')}</div>`;
 }
 function secAcc(A){
   const rows=A.findings.map(f=>`<tr><td>${SEV[f.sev]}</td><td>${f.link?`<a data-detail="${esc(f.user)}">${esc(f.user)}</a>`:esc(f.user)}</td><td>${esc(f.what)}</td>
@@ -811,7 +877,7 @@ function secAcc(A){
     <h3>Cuentas abiertas sin clave SSH <span style="font-weight:400">(solo pueden entrar con contraseña)</span></h3><div class="chips">${chips(A.nokey,'ninguna')}</div>`;
 }
 function secFw(F,P){
-  let h='<h2>Firewall y puertos abiertos</h2><div class="shelp">Un puerto «expuesto» es un programa al que se puede llegar desde otra máquina. Con el firewall activo solo entran los puertos permitidos.</div><p>';
+  let h=`<h2>Firewall y puertos abiertos${hp('fw','Un puerto «expuesto» es un programa al que se puede llegar desde otra máquina. Con el firewall activo solo entran los puertos permitidos.')}</h2><p>`;
   if(!F.installed)h+='<span class="tag warn">ufw no instalado</span> <button class="p" data-s="install" data-v="ufw">Instalar ufw</button>';
   else if(!F.active)h+='<span class="tag warn">inactivo</span> <button class="p" data-s="fwon">Activar firewall</button>';
   else h+='<span class="tag ok">activo</span> <button data-s="fwoff">Desactivar</button>';
@@ -821,7 +887,7 @@ function secFw(F,P){
     const st=!F.active?'<span class="tag warn">accesible</span>':p.allowed==='all'?'<span class="tag warn">permitido</span>':p.allowed==='some'?'<span class="tag">solo algunas IPs</span>':'<span class="tag ok">bloqueado</span>';
     const b=!F.active||p.ssh?'':p.allowed?`<button data-s="port" data-v="${spec}" data-k="0">Cerrar</button>`:`<button data-s="port" data-v="${spec}" data-k="1">Abrir</button>`;
     return `<tr><td><b>${spec}</b>${p.ssh?' <span class="tag">SSH</span>':''}</td><td class="sub">${esc(p.procs.join(', ')||'?')}</td><td>${st}</td><td>${b}</td></tr>`}).join('')||'<tr><td colspan="4" class="sub">Nada expuesto</td></tr>'}</tbody></table></div>
-    <div class="shelp" style="margin-top:6px">${loc} puertos más escuchan solo dentro del servidor (no accesibles desde fuera). Ojo: Docker publica sus puertos saltándose ufw.</div>`;
+    <div class="shelp" style="margin-top:6px">${loc} puertos más escuchan solo dentro del servidor. ${hp('fwdocker','Esos puertos no son accesibles desde fuera. Ojo: Docker publica sus puertos saltándose ufw.')}</div>`;
   return h;
 }
 function secUpd(U,AU,J){
@@ -834,8 +900,7 @@ function secUpd(U,AU,J){
     <div style="display:flex;gap:6px;flex-wrap:wrap"><button data-s="check" ${run?'disabled':''}>Buscar actualizaciones</button>
     <button class="p" data-s="upsec" ${run||!sec.length?'disabled':''}>Instalar las de seguridad</button>
     <button data-s="upall" ${run||!U.packages.length?'disabled':''}>Instalar todas</button></div>
-    <h3>Actualizaciones automáticas de seguridad</h3>
-    <div class="shelp" style="margin-bottom:6px">Instalan cada día los parches de seguridad sin que tengas que entrar.</div>
+    <h3>Actualizaciones automáticas de seguridad${hp('autoupd','Instalan cada día los parches de seguridad sin que tengas que entrar.')}</h3>
     ${!AU.installed?'<span class="tag warn">no instalado</span> <button data-s="install" data-v="unattended-upgrades">Instalar y activar</button>'
       :AU.on?`<span class="tag ok">activas</span> <span class="sub">última ejecución ${AU.last?tsf(AU.last):'–'}</span> <button data-s="auto" data-v="0">Desactivar</button>`
       :'<span class="tag warn">desactivadas</span> <button class="p" data-s="auto" data-v="1">Activar</button>'}`;
@@ -877,7 +942,13 @@ $('p7').addEventListener('click',async ev=>{
   const {s,v,k}=b.dataset,P=(u,body)=>api('/api/security/'+u,'POST',body);
   try{
     if(s==='jobx'){jobSeen=SEC.job.started;secJob(SEC.job);return}
-    if(s==='ban'){if(!await askConfirm('Bloquear IP',`<p>Se bloqueará <b>${esc(v)}</b> durante 1 h (más si reincide).</p>`,null,'Bloquear'))return;await P('ban',{ip:v});toast('IP bloqueada')}
+    if(s==='more'){MORE[v]=MORE[v]?0:1;renderSec(SEC);return}
+    if(s==='selall'){(SEC.logins.ips).forEach(e=>{if(!isBanned(e.ip,new Set(SEC.fail2ban.banned)))selIps.add(e.ip)});renderSec(SEC);return}
+    else if(s==='selnone'){selIps.clear();renderSec(SEC);return}
+    else if(s==='banmany'){const tg=banTargets();
+      if(!await askConfirm('Bloquear '+tg.length+(banMode==='net'?' rangos':' IPs'),`<p>Se bloquearán durante ${banTxt()}:</p><p class="sub" style="max-height:160px;overflow:auto"><b>${tg.slice(0,40).map(esc).join('</b>, <b>')}</b>${tg.length>40?` y ${tg.length-40} más`:''}</p>${banMode==='net'?'<p class="sub">Se bloquea toda la red /24, también las IPs de esa red que no han aparecido aquí.</p>':''}`,null,'Bloquear'))return;
+      await banList(tg);selIps.clear()}
+    else if(s==='ban'){if(!await askConfirm('Bloquear IP',`<p>Se bloqueará <b>${esc(v)}</b> durante ${banTxt()}.</p>`,null,'Bloquear'))return;await P('ban',{ip:v});toast('IP bloqueada')}
     else if(s==='unban'){await P('unban',{ip:v});toast('IP desbloqueada')}
     else if(s==='ssh'){if(!await confirmSsh(k,v))return;await P('ssh',{key:k,value:v});toast('SSH actualizado')}
     else if(s==='sshrm'){await P('ssh',{key:k,value:null});toast('Ajuste deshecho')}
@@ -897,8 +968,21 @@ $('p7').addEventListener('click',async ev=>{
   }catch(e){toast(e.message)}
   loadSec();
 });
+async function banList(tg){
+  const r=await api('/api/security/ban-many','POST',{targets:tg});
+  toast(r.banned.length?`${r.banned.length} bloqueada${r.banned.length>1?'s':''}`:'No se bloqueó nada');
+  if(r.skipped.length)await askConfirm('No se bloquearon '+r.skipped.length,`<p class="sub">Se omitieron por seguridad:</p><ul>${r.skipped.map(x=>`<li><b>${esc(x.target)}</b>: ${esc(x.reason)}</li>`).join('')}</ul>`,null,'Entendido')}
 $('p7').addEventListener('submit',async ev=>{if(ev.target.id!=='banf')return;ev.preventDefault();
-  try{await api('/api/security/ban','POST',{ip:$('banip').value.trim()});toast('IP bloqueada')}catch(e){toast(e.message)}loadSec()});
+  const tg=$('banip').value.split(/\s*,\s*|\n+/).map(x=>x.trim()).filter(Boolean);
+  try{if(await askConfirm('Bloquear',`<p>Se bloqueará durante ${banTxt()}:</p><p><b>${tg.map(esc).join('</b>, <b>')}</b></p>`,null,'Bloquear')){await banList(tg);rangeTxt='';$('banip').value=''}}catch(e){toast(e.message)}loadSec()});
+$('p7').addEventListener('change',ev=>{const t=ev.target;
+  if(t.dataset.ipsel!==undefined){t.checked?selIps.add(t.dataset.ipsel):selIps.delete(t.dataset.ipsel);renderSec(SEC)}
+  else if(t.dataset.ipall!==undefined){const bs=new Set(SEC.fail2ban.banned);selIps.clear();if(t.checked)SEC.logins.ips.forEach(e=>{if(!isBanned(e.ip,bs))selIps.add(e.ip)});renderSec(SEC)}
+  else if(t.id==='bantime'){if(!t.value)return;
+    (async()=>{try{if(t.value==='perm'&&!await askConfirm('Bloqueo permanente','<p>Las IPs y rangos bloqueados <b>no se desbloquearán solos</b>. La lista crecerá sin límite y un rango (/24) puede dejar fuera a usuarios legítimos de ese proveedor. Los puedes quitar uno a uno con su ✕.</p>',null,'Hacer permanente')){loadSec();return}
+      await api('/api/security/fail2ban/bantime','POST',{mode:t.value});toast('Duración cambiada')}catch(e){toast(e.message)}loadSec()})()}
+  else if(t.id==='banmode'){banMode=t.value;renderSec(SEC)}});
+$('p7').addEventListener('input',ev=>{if(ev.target.id==='banip')rangeTxt=ev.target.value});
 $('secgo').addEventListener('click',async()=>{$('secgo').disabled=true;$('secinfo').textContent='Releyendo registros y actualizaciones…';
   try{await api('/api/security/refresh','POST')}catch(e){toast(e.message)}$('secgo').disabled=false;loadSec()});
 

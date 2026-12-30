@@ -1,6 +1,6 @@
 # Server Dashboard (Ubuntu)
 
-Versión 1.1.0 · [CHANGELOG](CHANGELOG.md) · Licencia MIT
+Versión 1.2.0 · [CHANGELOG](CHANGELOG.md) · Licencia MIT
 
 ---
 En tu equipo
@@ -76,7 +76,7 @@ Gráficas de CPU, memoria, red, disco `/` y **disco de datos** (el montaje de `D
 Arriba, seis tarjetas resumen el estado: **verde** bien, **naranja** revisar, **rojo** riesgo. Debajo, cada bloque explica qué mira y ofrece la acción para corregirlo; toda acción pide confirmación.
 - **Accesos SSH:** se lee el registro de SSH de los últimos 7 días (se relee cada 5 min o con «Actualizar ahora»). Que haya intentos fallidos es normal en un servidor con SSH abierto a Internet: son robots. Fíjate en los usuarios marcados **cuenta real** (están probando contraseñas contra una cuenta que existe) y en los accesos correctos con **IP nueva** (primera vez que ese usuario entra desde esa IP).
 - **Configuración SSH:** compara la configuración real (`sshd -T`) con la recomendada. «Poner…» guarda el cambio en `/etc/ssh/sshd_config.d/00-server-dashboard.conf`, lo valida con `sshd -t` y lo deshace solo si falla; «Deshacer» vuelve al valor del sistema. Las sesiones abiertas no se cortan. Antes de desactivar las contraseñas, el diálogo lista quién entró con contraseña en la última semana y quién no tiene clave SSH.
-- **fail2ban:** bloquea 1 h la IP que falla 5 veces en 10 min (más si reincide). Desde la tabla de IPs se puede bloquear o desbloquear a mano; el panel no deja bloquear una IP con accesos correctos.
+- **fail2ban:** bloquea la IP que falla 5 veces en 10 min. La duración se elige en el propio bloque: por defecto 1 h que se multiplica ×24 en cada reincidencia (hasta 4 semanas); también 1 h, 1 día, 1 semana o permanente. Desde la tabla de IPs puedes marcar una, varias o **todas** (casilla de la cabecera o «Seleccionar todas») y bloquearlas de una vez, cada una por separado o por su **rango /24** (IPv6 /64). También puedes escribir una IP, un rango CIDR (`203.0.113.0/24`) o `inicio-fin` en el formulario de fail2ban. El panel no bloquea rangos que incluyan IPs con accesos correctos ni la tuya, ni más amplios que /16; un rango se desbloquea con su ✕.
 - **Cuentas:** cuentas sin contraseña, con hash antiguo, abiertas y sin entrar desde hace más de 90 días, claves RSA de menos de 2048 bits, la misma clave en varias cuentas, reglas `NOPASSWD` de sudo, miembros de `docker`, y root con claves SSH.
 - **Firewall:** «Activar firewall» deja siempre abierto el puerto de SSH y pregunta qué otros programas expuestos (RStudio, Jupyter, web…) deben seguir accesibles. Docker publica sus puertos saltándose ufw.
 - **Actualizaciones:** pendientes, con las de seguridad en rojo; aviso si falta reiniciar (el panel no reinicia: hazlo con `sudo reboot` cuando nadie tenga trabajos corriendo). Las instalaciones corren en segundo plano y su salida aparece arriba.

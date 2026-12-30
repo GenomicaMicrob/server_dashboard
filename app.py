@@ -41,7 +41,7 @@ from pydantic import BaseModel
 
 DASH_USER = os.environ.get("DASH_USER", "")
 DASH_PASS = os.environ.get("DASH_PASS", "")
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 STATIC = Path(__file__).parent / "static"
 USERNAME_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 
@@ -1337,6 +1337,7 @@ APT_UPDATE = APT[:6] + ["apt-get", "-q", "update"]
 INSTALLABLE = {"fail2ban": ["fail2ban", "python3-systemd"], "ufw": ["ufw"], "unattended-upgrades": ["unattended-upgrades"]}
 PKG_RE = re.compile(r"^[a-z0-9][a-z0-9+.-]*$")
 PORT_RE = re.compile(r"^(\d{1,5})/(tcp|udp)$")
+F2B_DB = "/etc/fail2ban/fail2ban.d/server-dashboard.local"  # dbpurgeage: sin esto los bloqueos largos se olvidan a las 24 h
 F2B_CONF = """# Gestionado por el panel (pestaña Seguridad)
 [sshd]
 enabled = true
@@ -1344,9 +1345,11 @@ backend = systemd
 journalmatch = SYSLOG_IDENTIFIER=sshd + SYSLOG_IDENTIFIER=sshd-session
 maxretry = 5
 findtime = 10m
-bantime = 1h
-bantime.increment = true
-"""
+{ban}"""
+# duración del bloqueo: auto = 1 h que se multiplica x24 con cada reincidencia (hasta 4 semanas)
+F2B_BAN = {"auto": "bantime = 1h\nbantime.increment = true\nbantime.factor = 24\nbantime.maxtime = 4w\n",
+           "1h": "bantime = 1h\nbantime.increment = false\n", "1d": "bantime = 1d\nbantime.increment = false\n",
+           "1w": "bantime = 1w\nbantime.increment = false\n", "perm": "bantime = -1\nbantime.increment = false\n"}
 sec_cache = {"logins": None, "updates": None}
 _db.execute("CREATE TABLE IF NOT EXISTS ssh_known (user TEXT, ip TEXT, first INTEGER, PRIMARY KEY (user, ip))")
 _db.commit()
@@ -1449,7 +1452,7 @@ def login_report():
     return {"at": now, "fail24": len(day), "ips24": len({c["ip"] for c in day}), "fail7": len(fails),
             "ok24": sum(1 for c in oks if now - c["ts"] < 86400), "hours": hours,
             "ips": [{**e, "users": sorted(e["users"])[:6], "nusers": len(e["users"])}
-                    for e in sorted(ips.values(), key=lambda e: -e["count"])[:30]],
+                    for e in sorted(ips.values(), key=lambda e: -e["count"])[:500]],
             "users": [{"user": u, "count": n, "exists": pwd_has(u)}
                       for u, n in Counter(c["user"] for c in fails if c["user"]).most_common(20)],
             "accepted": [{**c, "new": known.get((c["user"], c["ip"])) == c["ts"]} for c in oks[::-1][:30]],
@@ -1859,11 +1862,23 @@ def f2b_status():
         jail = bool(r and r.returncode == 0)
         m = re.search(r"Banned IP list:\s*(.*)", r.stdout) if jail else None
         banned = m.group(1).split() if m else []
-    return {"installed": inst, "active": act, "jail": jail, "banned": banned, "managed": os.path.exists(F2B_JAIL)}
+    return {"installed": inst, "active": act, "jail": jail, "banned": banned, "managed": os.path.exists(F2B_JAIL), "bantime": f2b_mode()}
 
 
-def f2b_configure():
-    write_file(F2B_JAIL, F2B_CONF)
+def f2b_mode() -> str:
+    try:
+        txt = open(F2B_JAIL).read()
+    except OSError:
+        return ""
+    for k, v in F2B_BAN.items():
+        if v in txt:
+            return k
+    return ""
+
+
+def f2b_configure(mode="auto"):
+    write_file(F2B_JAIL, F2B_CONF.format(ban=F2B_BAN[mode]))
+    write_file(F2B_DB, "# Gestionado por el panel (pestaña Seguridad)\n[Definition]\ndbpurgeage = 5w\n")
     run(["systemctl", "enable", "fail2ban"])
     run(["systemctl", "restart", "fail2ban"])
 
@@ -1873,6 +1888,20 @@ def f2b_enable():
     if not shutil.which("fail2ban-client"):
         raise HTTPException(409, "Instala fail2ban primero")
     f2b_configure()
+    return {"ok": True}
+
+
+class BanTimeReq(BaseModel):
+    mode: str
+
+
+@app.post("/api/security/fail2ban/bantime", dependencies=[Depends(auth)])
+def f2b_bantime(req: BanTimeReq):
+    if req.mode not in F2B_BAN:
+        raise HTTPException(400, "Duración no válida")
+    if not shutil.which("fail2ban-client"):
+        raise HTTPException(409, "Instala fail2ban primero")
+    f2b_configure(req.mode)  # los bloqueos activos se conservan al reiniciar (base de datos de fail2ban)
     return {"ok": True}
 
 
@@ -1887,21 +1916,94 @@ def check_ip(s: str) -> str:
         raise HTTPException(400, "IP no válida")
 
 
-@app.post("/api/security/ban", dependencies=[Depends(auth)])
-def ban_ip(req: IpReq):
-    ip = check_ip(req.ip)
+MAX_BAN_TARGETS = 500
+MIN_PREFIX = {4: 16, 6: 32}  # rangos más amplios (p. ej. /8) dejarían fuera a medio país: no se permiten
+
+
+def parse_targets(text: str) -> list:
+    """IP suelta, rango CIDR (203.0.113.0/24) o rango inicio-fin (203.0.113.1-203.0.113.50) -> lista de redes."""
+    text = text.strip()
+    try:
+        if "-" in text:
+            a, b = (ipaddress.ip_address(x.strip()) for x in text.split("-", 1))
+            if a.version != b.version or a > b:
+                raise ValueError
+            nets = list(ipaddress.summarize_address_range(a, b))
+        else:
+            nets = [ipaddress.ip_network(text, strict=False)]
+    except ValueError:
+        raise HTTPException(400, f"«{text[:60]}» no es una IP ni un rango válido (usa 203.0.113.0/24 o 203.0.113.1-203.0.113.50)")
+    for n in nets:
+        if n.prefixlen < MIN_PREFIX[n.version]:
+            raise HTTPException(400, f"Rango demasiado amplio ({n}): el máximo es /{MIN_PREFIX[n.version]} en IPv{n.version}")
+    return nets
+
+
+def protected_ips(request: Request = None) -> set:
+    """IPs que nunca se bloquean desde el panel: con sesión o accesos correctos a SSH, y quien está usando el panel."""
+    raw = {u.host for u in psutil.users()} | set((sec_cache["logins"] or {}).get("ok_ips", []))
+    if request and request.client:
+        raw.add(request.client.host)
+    out = set()
+    for h in raw:
+        try:
+            out.add(ipaddress.ip_address(h))
+        except ValueError:
+            pass
+    return out
+
+
+def ban_targets(targets: list, request: Request = None) -> dict:
     if not f2b_status()["jail"]:
         raise HTTPException(409, "Instala y activa fail2ban primero")
-    mine = {u.host for u in psutil.users()} | set((sec_cache["logins"] or {}).get("ok_ips", []))
-    if ip in mine or ipaddress.ip_address(ip).is_loopback:
-        raise HTTPException(409, "Esa IP tiene accesos correctos a SSH (¿es tuya o de un usuario?): no se bloquea desde el panel")
-    run(["fail2ban-client", "set", "sshd", "banip", ip])
-    return {"ok": True}
+    mine, nets, skipped = protected_ips(request), [], []
+    for t in targets:
+        try:
+            parsed = parse_targets(str(t))
+        except HTTPException as e:
+            skipped.append({"target": str(t)[:60], "reason": e.detail})
+            continue
+        for n in parsed:
+            hit = next((str(m) for m in mine if m.version == n.version and m in n), None)
+            if n.network_address.is_loopback or hit:
+                skipped.append({"target": str(n), "reason": f"incluye {hit or 'localhost'}, que tiene accesos correctos a SSH (¿es tuya o de un usuario?)"})
+            else:
+                nets.append(str(n.network_address if n.num_addresses == 1 else n))
+    nets = list(dict.fromkeys(nets))
+    if len(nets) > MAX_BAN_TARGETS:
+        raise HTTPException(400, f"Demasiadas entradas a la vez (máx. {MAX_BAN_TARGETS})")
+    for i in range(0, len(nets), 50):
+        run(["fail2ban-client", "set", "sshd", "banip", *nets[i:i + 50]])
+    log.warning("Bloqueadas desde el panel: %s", ", ".join(nets) or "ninguna")
+    return {"ok": True, "banned": nets, "skipped": skipped}
+
+
+@app.post("/api/security/ban", dependencies=[Depends(auth)])
+def ban_ip(req: IpReq, request: Request):
+    r = ban_targets([req.ip], request)
+    if r["skipped"]:
+        raise HTTPException(409, r["skipped"][0]["reason"])
+    return r
+
+
+class BanManyReq(BaseModel):
+    targets: List[str]
+
+
+@app.post("/api/security/ban-many", dependencies=[Depends(auth)])
+def ban_many(req: BanManyReq, request: Request):
+    if not req.targets:
+        raise HTTPException(400, "No hay nada que bloquear")
+    return ban_targets(req.targets, request)
 
 
 @app.post("/api/security/unban", dependencies=[Depends(auth)])
 def unban_ip(req: IpReq):
-    run(["fail2ban-client", "set", "sshd", "unbanip", check_ip(req.ip)])
+    nets = parse_targets(req.ip)
+    if len(nets) != 1:
+        raise HTTPException(400, "Indica una IP o un rango CIDR")
+    n = nets[0]
+    run(["fail2ban-client", "set", "sshd", "unbanip", str(n.network_address if n.num_addresses == 1 else n)])
     return {"ok": True}
 
 

@@ -2,6 +2,22 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [1.2.0] - 2026-12-30
+
+### Añadido
+- Seguridad → Accesos SSH: la tabla de IPs ya no se limita a 30 (hasta 500, con desplazamiento) y tiene casillas para **seleccionar todas** las IPs que intentan entrar, o solo algunas, y **bloquearlas de una vez**. Se pueden bloquear cada IP por separado o su **rango /24** (IPv6: /64).
+- Bloqueo manual de **rangos**: el formulario de fail2ban acepta IPs, CIDR (`203.0.113.0/24`) y rangos `inicio-fin`, uno o varios separados por comas. Un rango bloqueado se ve en la lista y se desbloquea con su ✕; las IPs de la tabla dentro de un rango bloqueado aparecen como «por rango».
+- Nuevo endpoint `POST /api/security/ban-many`.
+- **Duración del bloqueo** ajustable en el bloque de fail2ban: 1 h, 1 día, 1 semana, permanente o la recomendada (1 h que se multiplica ×24 con cada reincidencia, hasta 4 semanas; ahora es la predeterminada). Endpoint `POST /api/security/fail2ban/bantime`. Se ajusta `dbpurgeage` (5 semanas) para que fail2ban no olvide los bloqueos largos.
+
+### Cambiado
+- Discos: los discos que forman un mismo RAID aparecen en **una sola tarjeta** (antes, una por disco con el array repetido), con la etiqueta «RAID · nivel», «N discos en el RAID», aviso de DEGRADADO y los datos de cada disco.
+- Seguridad: la pestaña se divide en tres sub-pestañas — **Accesos y bloqueos** (SSH + fail2ban), **Sistema y cuentas** (configuración SSH, cuentas, seguridad del panel) y **Firewall y actualizaciones** — con las tarjetas resumen y el trabajo en curso siempre visibles arriba. Las de Sistema y Firewall muestran un contador de avisos.
+- Seguridad, más corta: las tablas de IPs, usuarios y accesos correctos muestran 10/10/5 filas con «Ver todas»; la configuración SSH enseña solo los ajustes por mejorar (con botón para ver los correctos); los textos de ayuda largos quedan tras un «?».
+
+### Seguridad
+- No se bloquea ningún rango que incluya IPs con accesos correctos a SSH, sesiones abiertas ni la IP desde la que se usa el panel; se informa de lo omitido. Máximo /16 en IPv4 y /32 en IPv6, y 500 entradas por operación.
+
 ## [1.1.0] - 2026-10-24
 
 ### Añadido
